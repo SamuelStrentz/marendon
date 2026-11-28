@@ -15,7 +15,7 @@ const sommeMacros = MACROS.map(c => `COALESCE(SUM(a.${c} * j.grammes / 100), 0) 
 
 // ---------- Journal ----------
 export function itemsRepas(date, repas) {
-  return tous(`SELECT j.id, j.grammes, j.libelle_portion, a.id AS aliment_id, a.nom, a.nom_court, a.source, a.marque,
+  return tous(`SELECT j.id, j.grammes, j.libelle_portion, a.id AS aliment_id, a.nom, a.nom_court, a.source, a.marque, a.alcool * j.grammes / 100 AS alcool,
       a.kcal * j.grammes / 100 AS kcal, a.proteines * j.grammes / 100 AS proteines,
       a.glucides * j.grammes / 100 AS glucides, a.lipides * j.grammes / 100 AS lipides
     FROM journal j JOIN aliment a ON a.id = j.aliment_id
@@ -83,7 +83,7 @@ export function micros(date, repas = null) {
 }
 
 // ---------- Recherche ----------
-export function rechercher(texte, toutCiqual = false) {
+export function rechercher(texte, toutCiqual = false, exclure = 0) {
   const mots = normaliser(texte).split(/\s+/).filter(m => m.length > 0);
   if (!mots.length) return [];
   const bitMois = 1 << new Date().getMonth();
@@ -91,11 +91,11 @@ export function rechercher(texte, toutCiqual = false) {
   const params = mots.map(m => `%${m}%`);
   return tous(`SELECT id, nom, nom_court, kcal, saison, source, marque, famille
     FROM aliment
-    WHERE kcal IS NOT NULL AND (visible = 1 OR source <> 'ciqual' OR ?) AND ${conds}
-    ORDER BY favori DESC, (source = 'off') DESC, (nom_court IS NOT NULL) DESC,
+    WHERE kcal IS NOT NULL AND id <> ? AND (visible = 1 OR (? AND source = 'ciqual')) AND ${conds}
+    ORDER BY favori DESC, (source = 'recette') DESC, (source = 'off') DESC, (nom_court IS NOT NULL) DESC,
       (instr(nom_recherche, ?) = 1) DESC, ((saison & ?) <> 0) DESC,
       length(COALESCE(nom_court, nom)) LIMIT 50`,
-    [toutCiqual ? 1 : 0, ...params, mots[0], bitMois]);
+    [exclure, toutCiqual ? 1 : 0, ...params, mots[0], bitMois]);
 }
 
 export function recents(repas) {
@@ -112,9 +112,9 @@ export function aliment(id) {
 export function portions(id) {
   return tous('SELECT libelle, grammes FROM portion WHERE aliment_id = ? ORDER BY ordre', [id]);
 }
-export function boissons() {
-  return tous(`SELECT b.aliment_id, b.categorie, b.libelle, b.ml, b.grammes, a.nom_court, a.kcal
-    FROM boisson b JOIN aliment a ON a.id = b.aliment_id ORDER BY b.ordre`);
+export function suggestions(repas) {
+  return tous(`SELECT s.aliment_id, s.nom, s.categorie, s.libelle, s.grammes, a.kcal
+    FROM suggestion s JOIN aliment a ON a.id = s.aliment_id WHERE s.repas = ? ORDER BY s.ordre`, [repas]);
 }
 export function deSaison(saison) {
   return !!(saison & (1 << new Date().getMonth()));
@@ -168,4 +168,75 @@ export async function importerOff(ean) {
   const portion = Number(p.serving_quantity);
   if (portion > 0) executer('INSERT INTO portion(aliment_id, libelle, grammes, ordre) VALUES (?, ?, ?, 0)', [id, '1 portion', portion]);
   return aliment(id);
+}
+
+// ---------- Recettes ----------
+export function listeRecettes() {
+  return tous(`SELECT a.id, a.nom, a.kcal, a.proteines, a.glucides, a.lipides, r.portions,
+      COALESCE(NULLIF(r.poids_cuit, 0), r.poids_cru) AS base,
+      (SELECT COUNT(*) FROM recette_ingredient ri WHERE ri.recette_id = a.id) AS n
+    FROM recette r JOIN aliment a ON a.id = r.aliment_id WHERE a.visible = 1 ORDER BY r.maj DESC`);
+}
+
+export function lireRecette(id) {
+  const r = un(`SELECT a.id, a.nom, r.portions, r.poids_cuit FROM recette r JOIN aliment a ON a.id = r.aliment_id WHERE a.id = ?`, [id]);
+  if (!r) return null;
+  r.ingredients = tous(`SELECT ri.aliment_id AS alimentId, ri.grammes, COALESCE(a.nom_court, a.nom) AS nom,
+      a.kcal, a.proteines, a.glucides, a.lipides
+    FROM recette_ingredient ri JOIN aliment a ON a.id = ri.aliment_id WHERE ri.recette_id = ? ORDER BY ri.ordre`, [id]);
+  return r;
+}
+
+const MACROS_RECETTE = ['kcal', 'proteines', 'glucides', 'sucres', 'lipides', 'ags', 'fibres', 'sel', 'alcool'];
+
+export function enregistrerRecette(r) {
+  const poidsCru = r.ingredients.reduce((s, i) => s + i.grammes, 0);
+  const base = r.poids_cuit > 0 ? r.poids_cuit : poidsCru;
+  const maintenant = new Date().toISOString();
+  let id = r.id;
+  if (id) {
+    executer('UPDATE aliment SET nom = ?, nom_court = ?, nom_recherche = ?, date_maj = ? WHERE id = ?',
+      [r.nom, r.nom, normaliser(r.nom + ' recette'), maintenant.slice(0, 10), id]);
+    executer('UPDATE recette SET portions = ?, poids_cuit = ?, poids_cru = ?, maj = ? WHERE aliment_id = ?',
+      [r.portions, r.poids_cuit || null, poidsCru, maintenant, id]);
+  } else {
+    executer(`INSERT INTO aliment(nom, nom_court, nom_recherche, source, famille, visible, date_maj)
+      VALUES (?, ?, ?, 'recette', 'Mes recettes', 1, ?)`, [r.nom, r.nom, normaliser(r.nom + ' recette'), maintenant.slice(0, 10)]);
+    id = dernierId();
+    executer('INSERT INTO recette(aliment_id, portions, poids_cuit, poids_cru, maj) VALUES (?, ?, ?, ?, ?)',
+      [id, r.portions, r.poids_cuit || null, poidsCru, maintenant]);
+  }
+  executer('DELETE FROM recette_ingredient WHERE recette_id = ?', [id]);
+  r.ingredients.forEach((i, k) => executer('INSERT INTO recette_ingredient(recette_id, aliment_id, grammes, ordre) VALUES (?, ?, ?, ?)', [id, i.alimentId, i.grammes, k]));
+
+  // Valeurs pour 100 g du plat (cuit si pesé, sinon somme des ingrédients crus)
+  executer(`UPDATE aliment SET ${MACROS_RECETTE.map(c => `${c} = (SELECT SUM(COALESCE(a.${c}, 0) * ri.grammes) / ? FROM recette_ingredient ri JOIN aliment a ON a.id = ri.aliment_id WHERE ri.recette_id = ?)`).join(', ')} WHERE id = ?`,
+    [...MACROS_RECETTE.flatMap(() => [base, id]), id]);
+  executer('DELETE FROM aliment_nutriment WHERE aliment_id = ?', [id]);
+  executer(`INSERT INTO aliment_nutriment(aliment_id, nutriment_id, valeur)
+    SELECT ?, an.nutriment_id, SUM(an.valeur * ri.grammes) / ?
+    FROM recette_ingredient ri JOIN aliment_nutriment an ON an.aliment_id = ri.aliment_id
+    WHERE ri.recette_id = ? GROUP BY an.nutriment_id`, [id, base, id]);
+
+  // Portions proposées à la saisie
+  executer('DELETE FROM portion WHERE aliment_id = ?', [id]);
+  const p = base / r.portions;
+  const portions = [['1 portion', p], ['½ portion', p / 2]];
+  if (r.portions >= 2) portions.push(['2 portions', p * 2]);
+  portions.push(['Plat entier', base]);
+  portions.forEach(([lib, g], k) => executer('INSERT INTO portion(aliment_id, libelle, grammes, ordre) VALUES (?, ?, ?, ?)', [id, lib, Math.round(g), k]));
+  return id;
+}
+
+export function supprimerRecette(id) {
+  const utilise = un('SELECT COUNT(*) AS n FROM journal WHERE aliment_id = ?', [id]).n
+    + un('SELECT COUNT(*) AS n FROM recette_ingredient WHERE aliment_id = ?', [id]).n;
+  if (utilise) {
+    // Déjà dans le journal : on la masque pour garder l'historique juste
+    executer('UPDATE aliment SET visible = 0 WHERE id = ?', [id]);
+    return;
+  }
+  for (const t of ['recette_ingredient WHERE recette_id', 'recette WHERE aliment_id', 'portion WHERE aliment_id', 'aliment_nutriment WHERE aliment_id', 'aliment WHERE id']) {
+    executer(`DELETE FROM ${t} = ?`, [id]);
+  }
 }

@@ -1,16 +1,20 @@
 import * as db from './db.js';
 import * as N from './nutrition.js';
-import { initProfil, lireProfil, calculer } from './profil.js';
+import { initProfil } from './profil.js';
 import { fmt, el, dateIso, libelleJour, toast } from './util.js';
 import { ouvrirScan } from './scan.js';
+import { celebrer } from './anim.js';
 
 const $ = id => document.getElementById(id);
+const NB_ECRANS = 3;
+const ACCUEIL = 1, PROFIL = 2;
 const etat = {
   date: dateIso(new Date()),
-  ecran: 0,
+  ecran: ACCUEIL,
   profil: null,        // résultat du calcul métabolique
   repas: null,         // repas ouvert
-  feuille: null,       // { aliment, journalId?, grammes }
+  feuille: null,       // { aliment, libelle, onValider, onSupprimer }
+  recette: null,       // brouillon de recette en cours d'édition
 };
 
 // ================= Démarrage =================
@@ -23,25 +27,36 @@ async function demarrer() {
   }
   $('chargement').hidden = true;
   $('app').hidden = false;
+  allerA(ACCUEIL, false);
   initProfil(res => { etat.profil = res; afficherAccueil(); });
   initSwipe();
   initAccueil();
   initRepas();
+  initRecettes();
   initFeuille();
   initDonnees();
+  $('bandeau-logo').onclick = () => { if (!etat.repas && $('page-recette').hidden) allerA(ACCUEIL); };
   window.addEventListener('popstate', retourArriere);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') db.sauverMaintenant();
-    else if (etat.date !== dateIso(new Date()) && !etat.repas) { /* journée changée en arrière-plan */ afficherAccueil(); }
   });
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator) {
+    // Nouvelle version déployée : on recharge une fois pour l'utiliser tout de suite
+    const avaitUnSw = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (avaitUnSw && !sessionStorage.getItem('maj')) { sessionStorage.setItem('maj', '1'); location.reload(); }
+    });
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
 }
 
-// ================= Navigation : swipe entre accueil et profil =================
-function allerA(i) {
+// ================= Navigation : recettes ← accueil → profil =================
+function allerA(i, anime = true) {
   etat.ecran = i;
   $('app').scrollLeft = 0;
-  $('ecrans').style.transform = `translateX(${-50 * i}%)`;
+  $('ecrans').classList.toggle('glisse', !anime);
+  $('ecrans').style.transform = `translateX(${-100 / NB_ECRANS * i}%)`;
+  if (!anime) requestAnimationFrame(() => $('ecrans').classList.remove('glisse'));
   document.querySelectorAll('.point').forEach((p, k) => p.classList.toggle('actif', k === i));
 }
 
@@ -56,20 +71,20 @@ function initSwipe() {
     const t = e.touches[0];
     const ddx = t.clientX - x0, ddy = t.clientY - y0;
     if (suivi === null && (Math.abs(ddx) > 8 || Math.abs(ddy) > 8)) {
-      suivi = Math.abs(ddx) > Math.abs(ddy) * 1.3 && !e.target.closest('input[type=range], .recents');
+      suivi = Math.abs(ddx) > Math.abs(ddy) * 1.3 && !e.target.closest('.recents');
       if (suivi) zone.classList.add('glisse');
     }
     if (!suivi) return;
     dx = ddx;
-    if ((etat.ecran === 0 && dx > 0) || (etat.ecran === 1 && dx < 0)) dx /= 4; // résistance aux bords
-    zone.style.transform = `translateX(calc(${-50 * etat.ecran}% + ${dx}px))`;
+    if ((etat.ecran === 0 && dx > 0) || (etat.ecran === NB_ECRANS - 1 && dx < 0)) dx /= 4; // résistance aux bords
+    zone.style.transform = `translateX(calc(${-100 / NB_ECRANS * etat.ecran}% + ${dx}px))`;
   }, { passive: true });
   zone.addEventListener('touchend', () => {
     if (!suivi) return;
     zone.classList.remove('glisse');
     const seuil = window.innerWidth * 0.2;
-    if (dx < -seuil && etat.ecran === 0) allerA(1);
-    else if (dx > seuil && etat.ecran === 1) allerA(0);
+    if (dx < -seuil && etat.ecran < NB_ECRANS - 1) allerA(etat.ecran + 1);
+    else if (dx > seuil && etat.ecran > 0) allerA(etat.ecran - 1);
     else allerA(etat.ecran);
     suivi = null;
   });
@@ -81,12 +96,12 @@ function initAccueil() {
   $('jour-prec').onclick = () => changerJour(-1);
   $('jour-suiv').onclick = () => changerJour(1);
   $('jour-libelle').onclick = () => { etat.date = dateIso(new Date()); afficherAccueil(); };
+  $('bilan-sous').addEventListener('click', e => { if (e.target.closest('[data-aller-profil]')) allerA(PROFIL); });
   $('vignettes').addEventListener('click', e => {
     const v = e.target.closest('.vignette');
     if (!v) return;
     if (e.target.closest('.pastille')) {
-      const actif = v.classList.contains('eteinte');
-      N.basculerRepas(etat.date, v.dataset.repas, actif);
+      N.basculerRepas(etat.date, v.dataset.repas, v.classList.contains('eteinte'));
       afficherAccueil();
       return;
     }
@@ -102,20 +117,29 @@ function changerJour(delta) {
   afficherAccueil();
 }
 
-function macrosHtml(t, objectifs) {
-  const bloc = (cls, nom, val, obj) => `<div class="macro ${cls}">${nom}<b>${fmt(val)}${obj ? ` <small>/ ${fmt(obj)} g</small>` : ' <small>g</small>'}</b>
-    <div class="mini"><i style="width:${obj ? Math.min(100, val / obj * 100) : 0}%"></i></div></div>`;
-  return bloc('p', 'Protéines', t.proteines, objectifs?.prot)
-    + bloc('g', 'Glucides', t.glucides, objectifs?.gluc)
-    + bloc('l', 'Lipides', t.lipides, objectifs?.lip)
+// objectifs : cibles du profil (g/jour). Sans profil, les barres montrent la part de chaque macro dans l'énergie.
+function macrosHtml(t, objectifs, afficherObjectif = true) {
+  const kcalMacros = (t.proteines * 4 + t.glucides * 4 + t.lipides * 9) || 1;
+  const bloc = (cls, nom, val, obj, kcalG) => {
+    const pct = obj ? val / obj * 100 : val * kcalG / kcalMacros * 100;
+    return `<div class="macro ${cls}">${nom}<b>${fmt(val)}${obj && afficherObjectif ? ` <small>/ ${fmt(obj)} g</small>` : ' <small>g</small>'}</b>
+      <div class="mini"><i style="width:${Math.min(100, pct || 0)}%"></i></div></div>`;
+  };
+  return bloc('p', 'Protéines', t.proteines, objectifs?.prot, 4)
+    + bloc('g', 'Glucides', t.glucides, objectifs?.gluc, 4)
+    + bloc('l', 'Lipides', t.lipides, objectifs?.lip, 9)
     + (t.alcool >= 0.5 ? `<div class="ligne-alcool">dont alcool : ${fmt(t.alcool)} g (${fmt(t.alcool * 7)} kcal)</div>` : '');
 }
 
+function objectifs() {
+  return etat.profil?.objectif ? etat.profil : null;
+}
+
 function afficherAccueil() {
-  if (!$('app') || $('app').hidden) return;
+  if ($('app').hidden) return;
   $('jour-libelle').textContent = libelleJour(etat.date);
   const { parRepas, actifs, jour } = N.totauxRepas(etat.date);
-  const p = etat.profil?.objectif ? etat.profil : null;
+  const p = objectifs();
 
   $('total-kcal').textContent = fmt(jour.kcal);
   if (p) {
@@ -126,7 +150,7 @@ function afficherAccueil() {
     $('jauge-kcal').style.width = Math.min(100, jour.kcal / p.objectif * 100) + '%';
     $('jauge-kcal').classList.toggle('depasse', reste < 0);
   } else {
-    $('bilan-sous').innerHTML = 'Glisse vers la gauche pour compléter ton profil';
+    $('bilan-sous').innerHTML = '<button class="lien" data-aller-profil>Compléter mon profil pour avoir un objectif →</button>';
     $('jauge-kcal').style.width = '0';
   }
   $('macros-jour').innerHTML = macrosHtml(jour, p);
@@ -137,7 +161,7 @@ function afficherAccueil() {
     const detail = n ? `${n} élément${n > 1 ? 's' : ''} · P ${fmt(t.proteines)} · G ${fmt(t.glucides)} · L ${fmt(t.lipides)}` : (r.cle === 'beuverie' ? 'Aucune boisson' : 'Rien pour le moment');
     return `<button class="vignette ${r.cle}${actifs[r.cle] ? '' : ' eteinte'}" data-repas="${r.cle}">
       <span class="ico">${r.ico}</span>
-      <span class="txt"><span class="nom">${r.nom}</span><span class="detail">${detail}</span></span>
+      <span class="txt"><span class="nom">${r.nom}</span><span class="detail">${actifs[r.cle] ? detail : 'Non compté dans le total'}</span></span>
       <span class="kcal">${fmt(t?.kcal ?? 0)} <small>kcal</small></span>
       <span class="pastille" role="switch" aria-checked="${actifs[r.cle]}" aria-label="Compter ${r.nom} dans le total"></span>
     </button>`;
@@ -167,47 +191,73 @@ function afficherMicros(zone, { lignes, nItems, nScannes }) {
   zone.innerHTML = html;
 }
 
+// ================= Recherche (repas et recettes) =================
+function badges(a) {
+  return (a.source === 'recette' ? '<span class="badge recette">recette</span>' : '')
+    + (a.source === 'off' ? '<span class="badge off">scanné</span>' : '')
+    + (N.deSaison(a.saison) ? '<span class="badge saison">de saison</span>' : '');
+}
+
+function brancherRecherche({ champ, tout, zone, masquer, exclure = () => 0, surChoix }) {
+  let minuteur;
+  const lancer = () => {
+    const q = champ.value.trim();
+    masquer.forEach(e => { e.hidden = !!q; });
+    zone.hidden = !q;
+    if (!q) return;
+    const res = N.rechercher(q, tout.checked, exclure());
+    zone.innerHTML = res.length ? res.map(a => `
+      <button class="ligne" data-aliment="${a.id}">
+        <span class="txt"><span class="nom">${el(a.nom_court || a.nom)}${badges(a)}</span>
+          <span class="sec">${el(a.source === 'off' ? (a.marque || 'Open Food Facts') : a.source === 'recette' ? 'Mes recettes' : (a.nom_court ? a.nom : a.famille || ''))}</span></span>
+        <span class="droite">${fmt(a.kcal)}<small>kcal/100 g</small></span>
+      </button>`).join('')
+      : `<p class="vide-liste">Aucun résultat${tout.checked ? '' : ' dans le catalogue.<br>Coche « Toute la table Ciqual » pour chercher plus large'}.</p>`;
+  };
+  champ.addEventListener('input', () => { clearTimeout(minuteur); minuteur = setTimeout(lancer, 120); });
+  tout.addEventListener('change', lancer);
+  zone.addEventListener('click', e => {
+    const l = e.target.closest('[data-aliment]');
+    if (l) surChoix(+l.dataset.aliment);
+  });
+  return { vider: () => { champ.value = ''; lancer(); } };
+}
+
 // ================= Page repas =================
-let minuteurRecherche;
+let rechercheRepas;
 
 function initRepas() {
   $('page-repas').querySelector('[data-fermer]').onclick = () => history.back();
-  $('recherche').addEventListener('input', () => {
-    clearTimeout(minuteurRecherche);
-    minuteurRecherche = setTimeout(lancerRecherche, 120);
-  });
-  $('tout-ciqual').addEventListener('change', lancerRecherche);
-  $('resultats-recherche').addEventListener('click', e => {
-    const l = e.target.closest('[data-aliment]');
-    if (l) ouvrirFeuille({ alimentId: +l.dataset.aliment });
+  rechercheRepas = brancherRecherche({
+    champ: $('recherche'), tout: $('tout-ciqual'), zone: $('resultats-recherche'), masquer: [$('repas-vue')],
+    surChoix: id => ouvrirFeuilleRepas({ alimentId: id }),
   });
   $('recents').addEventListener('click', e => {
     const b = e.target.closest('[data-aliment]');
-    if (b) ouvrirFeuille({ alimentId: +b.dataset.aliment, grammes: +b.dataset.g || null });
+    if (b) ouvrirFeuilleRepas({ alimentId: +b.dataset.aliment, grammes: +b.dataset.g || null });
   });
   $('repas-items').addEventListener('click', e => {
     const l = e.target.closest('[data-journal]');
-    if (l) ouvrirFeuille({ alimentId: +l.dataset.aliment, journalId: +l.dataset.journal, grammes: +l.dataset.g });
+    if (l) ouvrirFeuilleRepas({ alimentId: +l.dataset.aliment, journalId: +l.dataset.journal, grammes: +l.dataset.g });
   });
-  $('boissons').addEventListener('click', e => {
+  $('suggestions').addEventListener('click', e => {
     const f = e.target.closest('.format');
     if (!f) return;
     N.ajouter(etat.date, etat.repas, +f.dataset.aliment, +f.dataset.g, f.dataset.lib);
-    toast(`${f.dataset.nom} · ${f.dataset.lib} ajouté`);
+    celebrer(etat.repas === 'beuverie' ? 'sante' : 'croc');
     afficherRepas();
   });
   $('micros-repas-bloc').addEventListener('toggle', () => { if ($('micros-repas-bloc').open) afficherMicros($('micros-repas'), N.micros(etat.date, etat.repas)); });
-  $('btn-scan').onclick = () => ouvrirScan({
-    surProduit: a => ouvrirFeuille({ alimentId: a.id, remplacer: true }),
-  });
+  $('btn-scan').onclick = () => ouvrirScan({ surProduit: a => ouvrirFeuilleRepas({ alimentId: a.id, remplacer: true }) });
 }
 
 function ouvrirRepas(cle) {
   etat.repas = cle;
-  $('recherche').value = '';
+  rechercheRepas.vider();
   $('tout-ciqual').checked = false;
   $('micros-repas-bloc').open = false;
   $('page-repas').hidden = false;
+  $('page-repas').querySelector('.page-contenu').scrollTop = 0;
   history.pushState({ vue: 'repas' }, '');
   afficherRepas();
 }
@@ -221,60 +271,210 @@ function fermerRepas() {
 function afficherRepas() {
   const r = N.REPAS.find(x => x.cle === etat.repas);
   const t = N.totalRepas(etat.date, etat.repas);
+  const items = N.itemsRepas(etat.date, etat.repas);
   $('repas-titre').textContent = r.nom;
   $('repas-kcal').textContent = `${fmt(t.kcal)} kcal · ${libelleJour(etat.date).toLowerCase()}`;
-  $('repas-macros').innerHTML = macrosHtml(t, null);
+  $('repas-macros').innerHTML = macrosHtml(t, objectifs(), false);
 
-  // Boissons standards (beuverie)
-  const zoneB = $('boissons');
-  zoneB.hidden = etat.repas !== 'beuverie';
-  if (!zoneB.hidden && !zoneB.dataset.pret) {
+  // Ce qui est déjà dans le repas (pour colorer en vert)
+  const dansRepas = new Set(items.map(i => i.aliment_id));
+  const nbParFormat = {};
+  for (const i of items) { const k = `${i.aliment_id}|${i.libelle_portion}`; nbParFormat[k] = (nbParFormat[k] || 0) + 1; }
+
+  // Suggestions : petit-déjeuner et beuverie
+  const sugg = N.suggestions(etat.repas);
+  $('suggestions').hidden = !sugg.length;
+  if (sugg.length) {
     const parCat = new Map();
-    for (const b of N.boissons()) {
-      if (!parCat.has(b.categorie)) parCat.set(b.categorie, new Map());
-      const cat = parCat.get(b.categorie);
-      if (!cat.has(b.aliment_id)) cat.set(b.aliment_id, { nom: b.nom_court, kcal: b.kcal, formats: [] });
-      cat.get(b.aliment_id).formats.push(b);
+    for (const s of sugg) {
+      if (!parCat.has(s.categorie)) parCat.set(s.categorie, new Map());
+      const cat = parCat.get(s.categorie);
+      if (!cat.has(s.nom)) cat.set(s.nom, []);
+      cat.get(s.nom).push(s);
     }
-    zoneB.innerHTML = [...parCat].map(([cat, boissons]) => `<div class="boisson-cat"><h3 class="sous-titre">${el(cat)}</h3>` +
-      [...boissons].map(([id, b]) => `<div class="boisson"><div class="nom">${el(b.nom)}</div><div class="formats">` +
-        b.formats.map(f => `<button class="format" data-aliment="${id}" data-g="${f.grammes}" data-lib="${el(f.libelle)}" data-nom="${el(b.nom)}">${el(f.libelle)}<small>${fmt(b.kcal * f.grammes / 100)} kcal</small></button>`).join('') +
-        '</div></div>').join('') + '</div>').join('');
-    zoneB.dataset.pret = '1';
+    $('suggestions').innerHTML = `<h3 class="sous-titre">${etat.repas === 'beuverie' ? 'Boissons' : 'Les classiques'}</h3>` + [...parCat].map(([cat, noms]) =>
+      `<div class="sugg-cat"><h4 class="sous-cat">${el(cat)}</h4>` + [...noms].map(([nom, formats]) =>
+        `<div class="sugg"><div class="nom">${el(nom)}</div><div class="formats">` + formats.map(f => {
+          const nb = nbParFormat[`${f.aliment_id}|${f.libelle}`] || 0;
+          return `<button class="format${nb ? ' pris' : ''}" data-aliment="${f.aliment_id}" data-g="${f.grammes}" data-lib="${el(f.libelle)}">${el(f.libelle)}<small>${fmt(f.kcal * f.grammes / 100)} kcal</small>${nb > 1 ? `<span class="nb">×${nb}</span>` : ''}</button>`;
+        }).join('') + '</div></div>').join('') + '</div>').join('');
   }
 
-  // Récents pour ce repas
+  // Récents et recettes
   const rec = etat.repas === 'beuverie' ? [] : N.recents(etat.repas);
-  $('recents').innerHTML = rec.length ? `<h3 class="sous-titre">Récents</h3><div class="recents">` + rec.map(a =>
-    `<button class="puce" data-aliment="${a.id}" data-g="${a.grammes}">${el(a.nom)}<small>${fmt(a.grammes)} g</small></button>`).join('') + '</div>' : '';
+  const recettes = etat.repas === 'beuverie' ? [] : N.listeRecettes().filter(x => !rec.some(y => y.id === x.id)).slice(0, 8);
+  const puce = (id, nom, g) => `<button class="puce${dansRepas.has(id) ? ' pris' : ''}" data-aliment="${id}" data-g="${g ?? ''}">${el(nom)}${g ? `<small>${fmt(g)} g</small>` : ''}</button>`;
+  $('recents').innerHTML = (rec.length ? `<h3 class="sous-titre">Récents</h3><div class="recents">${rec.map(a => puce(a.id, a.nom, a.grammes)).join('')}</div>` : '')
+    + (recettes.length ? `<h3 class="sous-titre">Mes recettes</h3><div class="recents">${recettes.map(a => puce(a.id, a.nom, null)).join('')}</div>` : '');
 
-  // Contenu du repas
-  const items = N.itemsRepas(etat.date, etat.repas);
+  // Contenu du repas (en vert)
   $('titre-contenu').textContent = etat.repas === 'beuverie' ? 'Consommé' : 'Dans ce repas';
   $('repas-items').innerHTML = items.length ? items.map(i => `
-    <button class="ligne" data-journal="${i.id}" data-aliment="${i.aliment_id}" data-g="${i.grammes}">
-      <span class="txt"><span class="nom">${el(i.nom_court || i.nom)}</span>
+    <button class="ligne ajoute" data-journal="${i.id}" data-aliment="${i.aliment_id}" data-g="${i.grammes}">
+      <span class="txt"><span class="nom">${el(i.nom_court || i.nom)}${i.source === 'recette' ? '<span class="badge recette">recette</span>' : ''}</span>
         <span class="sec">${i.libelle_portion && !i.libelle_portion.endsWith(' g') ? el(i.libelle_portion) + ' · ' : ''}${fmt(i.grammes)} g · P ${fmt(i.proteines)} · G ${fmt(i.glucides)} · L ${fmt(i.lipides)}</span></span>
       <span class="droite">${fmt(i.kcal)}<small>kcal</small></span>
-    </button>`).join('') : `<p class="vide-liste">${etat.repas === 'beuverie' ? 'Choisis une boisson ci-dessus.' : 'Cherche un aliment ou scanne un produit.'}</p>`;
+    </button>`).join('') : `<p class="vide-liste">${sugg.length ? 'Choisis dans les classiques plus bas, cherche ou scanne.' : 'Cherche un aliment ou scanne un produit.'}</p>`;
   $('micros-repas-bloc').hidden = !items.length;
   if ($('micros-repas-bloc').open) afficherMicros($('micros-repas'), N.micros(etat.date, etat.repas));
 }
 
-function lancerRecherche() {
-  const q = $('recherche').value.trim();
-  const zone = $('resultats-recherche');
-  $('repas-vue').hidden = !!q;
-  zone.hidden = !q;
-  if (!q) return;
-  const res = N.rechercher(q, $('tout-ciqual').checked);
-  zone.innerHTML = res.length ? res.map(a => `
-    <button class="ligne" data-aliment="${a.id}">
-      <span class="txt"><span class="nom">${el(a.nom_court || a.nom)}${a.source === 'off' ? '<span class="badge off">scanné</span>' : ''}${N.deSaison(a.saison) ? '<span class="badge saison">de saison</span>' : ''}</span>
-        <span class="sec">${el(a.source === 'off' ? (a.marque || 'Open Food Facts') : (a.nom_court ? a.nom : a.famille || ''))}</span></span>
-      <span class="droite">${fmt(a.kcal)}<small>kcal/100 g</small></span>
-    </button>`).join('')
-    : `<p class="vide-liste">Aucun résultat${$('tout-ciqual').checked ? '' : ' dans le catalogue.<br>Coche « Toute la table Ciqual » pour chercher plus large'}.</p>`;
+function ouvrirFeuilleRepas({ alimentId, journalId = null, grammes = null, remplacer = false }) {
+  ouvrirFeuille({
+    alimentId, grammes, remplacer,
+    bouton: journalId ? 'Enregistrer' : 'Ajouter',
+    onValider: (g, libelle) => {
+      if (journalId) N.modifier(journalId, g);
+      else {
+        N.ajouter(etat.date, etat.repas, alimentId, g, libelle);
+        rechercheRepas.vider();
+        celebrer(etat.repas === 'beuverie' ? 'sante' : 'croc');
+      }
+      afficherRepas();
+    },
+    onSupprimer: journalId ? () => { N.supprimer(journalId); afficherRepas(); } : null,
+  });
+}
+
+// ================= Recettes =================
+let rechercheRecette;
+
+function initRecettes() {
+  $('btn-nouvelle-recette').onclick = () => ouvrirRecette(null);
+  $('liste-recettes').addEventListener('click', e => {
+    const c = e.target.closest('[data-recette]');
+    if (c) ouvrirRecette(+c.dataset.recette);
+  });
+  $('page-recette').querySelector('[data-fermer]').onclick = () => history.back();
+  rechercheRecette = brancherRecherche({
+    champ: $('rec-recherche'), tout: $('rec-tout'), zone: $('rec-resultats'), masquer: [$('recette-ingredients')],
+    exclure: () => etat.recette?.id ?? 0,
+    surChoix: id => ouvrirFeuilleIngredient(id, null),
+  });
+  $('rec-scan').onclick = () => ouvrirScan({ surProduit: a => ouvrirFeuilleIngredient(a.id, null, true) });
+  $('recette-ingredients').addEventListener('click', e => {
+    const l = e.target.closest('[data-index]');
+    if (l) ouvrirFeuilleIngredient(+l.dataset.aliment, +l.dataset.index);
+  });
+  $('recette-nom').addEventListener('input', () => { etat.recette.nom = $('recette-nom').value; etat.recette.modifie = true; });
+  $('recette-cuit').addEventListener('input', () => {
+    etat.recette.poids_cuit = parseFloat($('recette-cuit').value) || null;
+    etat.recette.modifie = true;
+    afficherTotauxRecette();
+  });
+  document.querySelectorAll('[data-portions]').forEach(b => b.onclick = () => {
+    etat.recette.portions = Math.max(1, etat.recette.portions + +b.dataset.portions);
+    etat.recette.modifie = true;
+    $('recette-portions').textContent = etat.recette.portions;
+    afficherTotauxRecette();
+  });
+  $('recette-enregistrer').onclick = enregistrerRecette;
+  $('recette-supprimer').onclick = () => {
+    if (!confirm(`Supprimer la recette « ${etat.recette.nom} » ?`)) return;
+    N.supprimerRecette(etat.recette.id);
+    etat.recette.modifie = false;
+    history.back();
+    toast('Recette supprimée');
+  };
+  afficherListeRecettes();
+}
+
+function afficherListeRecettes() {
+  const liste = N.listeRecettes();
+  $('liste-recettes').innerHTML = liste.length ? liste.map(r => {
+    const gPortion = r.base / r.portions;
+    const v = c => r[c] * gPortion / 100;
+    return `<button class="carte-recette" data-recette="${r.id}">
+      <span class="nom">${el(r.nom)}</span>
+      <span class="sec">${r.n} ingrédient${r.n > 1 ? 's' : ''} · ${fmt(r.portions)} portion${r.portions > 1 ? 's' : ''} de ${fmt(gPortion)} g</span>
+      <span class="kcal">${fmt(v('kcal'))} kcal <small>/ portion · P ${fmt(v('proteines'))} · G ${fmt(v('glucides'))} · L ${fmt(v('lipides'))}</small></span>
+    </button>`;
+  }).join('') : '<p class="vide-liste">Crée tes plats maison une fois (croziflette, chili, gratin…), puis ajoute-les à un repas en une portion.</p>';
+}
+
+function ouvrirRecette(id) {
+  const r = id ? N.lireRecette(id) : null;
+  etat.recette = r
+    ? { id: r.id, nom: r.nom, portions: r.portions, poids_cuit: r.poids_cuit, ingredients: r.ingredients, modifie: false }
+    : { id: null, nom: '', portions: 4, poids_cuit: null, ingredients: [], modifie: false };
+  $('recette-titre').textContent = id ? 'Modifier la recette' : 'Nouvelle recette';
+  $('recette-nom').value = etat.recette.nom;
+  $('recette-portions').textContent = etat.recette.portions;
+  $('recette-cuit').value = etat.recette.poids_cuit ?? '';
+  $('recette-supprimer').hidden = !id;
+  rechercheRecette.vider();
+  $('rec-tout').checked = false;
+  $('page-recette').hidden = false;
+  $('page-recette').querySelector('.page-contenu').scrollTop = 0;
+  history.pushState({ vue: 'recette' }, '');
+  afficherIngredients();
+}
+
+function afficherIngredients() {
+  const r = etat.recette;
+  $('recette-sous').textContent = `${r.ingredients.length} ingrédient${r.ingredients.length > 1 ? 's' : ''}`;
+  $('recette-ingredients').innerHTML = r.ingredients.length ? r.ingredients.map((i, k) => `
+    <button class="ligne ajoute" data-index="${k}" data-aliment="${i.alimentId}">
+      <span class="txt"><span class="nom">${el(i.nom)}</span>
+        <span class="sec">${fmt(i.grammes)} g · P ${fmt(i.proteines * i.grammes / 100)} · G ${fmt(i.glucides * i.grammes / 100)} · L ${fmt(i.lipides * i.grammes / 100)}</span></span>
+      <span class="droite">${fmt(i.kcal * i.grammes / 100)}<small>kcal</small></span>
+    </button>`).join('') : '<p class="vide-liste">Ajoute les ingrédients avec leur poids cru, comme tu les pèses.</p>';
+  afficherTotauxRecette();
+}
+
+function afficherTotauxRecette() {
+  const r = etat.recette;
+  const tot = c => r.ingredients.reduce((s, i) => s + (i[c] ?? 0) * i.grammes / 100, 0);
+  const poidsCru = r.ingredients.reduce((s, i) => s + i.grammes, 0);
+  const base = r.poids_cuit > 0 ? r.poids_cuit : poidsCru;
+  const k = tot('kcal'), p = tot('proteines'), g = tot('glucides'), l = tot('lipides');
+  const n = r.portions;
+  $('recette-totaux').innerHTML = `
+    <div><div class="t">Plat entier</div><div class="v">${fmt(k)} <small>kcal</small></div>
+      <div class="m">${fmt(base)} g${r.poids_cuit > 0 ? ' cuit' : ''} · P ${fmt(p)} · G ${fmt(g)} · L ${fmt(l)}</div></div>
+    <div><div class="t">Par portion</div><div class="v">${fmt(k / n)} <small>kcal</small></div>
+      <div class="m">${fmt(base / n)} g · P ${fmt(p / n)} · G ${fmt(g / n)} · L ${fmt(l / n)}</div></div>`;
+}
+
+function ouvrirFeuilleIngredient(alimentId, index, remplacer = false) {
+  const existant = index != null ? etat.recette.ingredients[index] : null;
+  ouvrirFeuille({
+    alimentId, grammes: existant?.grammes ?? null, remplacer,
+    bouton: existant ? 'Enregistrer' : 'Ajouter à la recette',
+    onValider: g => {
+      if (existant) existant.grammes = g;
+      else {
+        const a = N.aliment(alimentId);
+        etat.recette.ingredients.push({ alimentId, grammes: g, nom: a.nom_court || a.nom, kcal: a.kcal, proteines: a.proteines, glucides: a.glucides, lipides: a.lipides });
+        rechercheRecette.vider();
+      }
+      etat.recette.modifie = true;
+      afficherIngredients();
+    },
+    onSupprimer: existant ? () => { etat.recette.ingredients.splice(index, 1); etat.recette.modifie = true; afficherIngredients(); } : null,
+  });
+}
+
+function enregistrerRecette() {
+  const r = etat.recette;
+  r.nom = $('recette-nom').value.trim();
+  if (!r.nom) { toast('Donne un nom à ta recette'); $('recette-nom').focus(); return; }
+  if (!r.ingredients.length) { toast('Ajoute au moins un ingrédient'); return; }
+  r.id = N.enregistrerRecette(r);
+  r.modifie = false;
+  history.back();
+  celebrer('croc');
+  toast(`« ${r.nom} » enregistrée`);
+}
+
+function fermerRecette() {
+  if (etat.recette?.modifie && !confirm('Quitter sans enregistrer la recette ?')) {
+    history.pushState({ vue: 'recette' }, '');
+    return;
+  }
+  $('page-recette').hidden = true;
+  etat.recette = null;
+  afficherListeRecettes();
 }
 
 // ================= Feuille quantité =================
@@ -284,7 +484,7 @@ function initFeuille() {
   $('feuille-grammes').addEventListener('input', () => {
     const g = parseFloat($('feuille-grammes').value);
     const p = [...$('feuille-portions').children].find(b => +b.dataset.g === g);
-    etat.feuille.libelle = p && !p.dataset.lib.endsWith(' g') ? p.dataset.lib : null;
+    etat.feuille.libelle = p && p.dataset.lib !== '100 g' ? p.dataset.lib : null;
     calculFeuille();
   });
   document.querySelectorAll('[data-delta]').forEach(b => b.onclick = () => {
@@ -297,22 +497,28 @@ function initFeuille() {
     const b = e.target.closest('button');
     if (!b) return;
     $('feuille-grammes').value = b.dataset.g;
-    etat.feuille.libelle = b.dataset.lib.endsWith(' g') && b.dataset.lib === '100 g' ? null : b.dataset.lib;
+    etat.feuille.libelle = b.dataset.lib === '100 g' ? null : b.dataset.lib;
     calculFeuille();
   });
-  $('feuille-valider').onclick = validerFeuille;
-  $('feuille-supprimer').onclick = () => {
-    N.supprimer(etat.feuille.journalId);
+  $('feuille-valider').onclick = () => {
+    const g = parseFloat($('feuille-grammes').value);
+    if (!(g > 0)) { toast('Indique une quantité'); return; }
+    const { onValider, libelle } = etat.feuille;
     history.back();
-    afficherRepas();
+    onValider(g, libelle);
+  };
+  $('feuille-supprimer').onclick = () => {
+    const { onSupprimer } = etat.feuille;
+    history.back();
+    onSupprimer();
   };
 }
 
-function ouvrirFeuille({ alimentId, journalId = null, grammes = null, remplacer = false }) {
+function ouvrirFeuille({ alimentId, grammes = null, remplacer = false, bouton, onValider, onSupprimer = null }) {
   const a = N.aliment(alimentId);
   if (!a) return;
   const portions = N.portions(alimentId);
-  etat.feuille = { aliment: a, journalId, libelle: null };
+  etat.feuille = { aliment: a, libelle: null, onValider, onSupprimer };
   $('feuille-nom').textContent = a.nom_court || a.nom;
   $('feuille-info').textContent = `Pour 100 g : ${fmt(a.kcal)} kcal · P ${fmt(a.proteines, 1)} · G ${fmt(a.glucides, 1)} · L ${fmt(a.lipides, 1)}`
     + (a.source === 'off' && a.marque ? ` · ${a.marque}` : '');
@@ -321,9 +527,9 @@ function ouvrirFeuille({ alimentId, journalId = null, grammes = null, remplacer 
   if (!grammes && portions[0]) etat.feuille.libelle = portions[0].libelle;
   $('feuille-portions').innerHTML = [{ libelle: '100 g', grammes: 100 }, ...portions].map(p =>
     `<button data-g="${p.grammes}" data-lib="${el(p.libelle)}">${el(p.libelle)}${p.libelle.endsWith(' g') ? '' : `<small>${fmt(p.grammes)} g</small>`}</button>`).join('');
-  $('feuille-valider').textContent = journalId ? 'Enregistrer' : 'Ajouter';
-  $('feuille-supprimer').hidden = !journalId;
-  $('feuille-annuler').hidden = !!journalId;
+  $('feuille-valider').textContent = bouton;
+  $('feuille-supprimer').hidden = !onSupprimer;
+  $('feuille-annuler').hidden = !!onSupprimer;
   $('voile').hidden = false;
   $('feuille').hidden = false;
   if (remplacer) history.replaceState({ vue: 'feuille' }, '');
@@ -339,30 +545,16 @@ function calculFeuille() {
     <div><b>${fmt(v('glucides'), 1)}</b><span>glucides</span></div><div><b>${fmt(v('lipides'), 1)}</b><span>lipides</span></div>`;
 }
 
-function validerFeuille() {
-  const g = parseFloat($('feuille-grammes').value);
-  if (!(g > 0)) { toast('Indique une quantité'); return; }
-  const f = etat.feuille;
-  if (f.journalId) N.modifier(f.journalId, g);
-  else N.ajouter(etat.date, etat.repas, f.aliment.id, g, f.libelle);
-  if (!f.journalId) {
-    $('recherche').value = '';
-    lancerRecherche();
-  }
-  history.back();
-  afficherRepas();
-}
-
 function fermerFeuille() {
   $('voile').hidden = true;
   $('feuille').hidden = true;
-  etat.feuille = null;
 }
 
 // ================= Bouton retour Android =================
 function retourArriere() {
   if (!$('scan').hidden) { $('scan').dispatchEvent(new Event('fermer')); return; }
   if (!$('feuille').hidden) { fermerFeuille(); return; }
+  if (!$('page-recette').hidden) { fermerRecette(); return; }
   if (!$('page-repas').hidden) { fermerRepas(); return; }
 }
 

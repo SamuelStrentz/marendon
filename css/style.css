@@ -16,6 +16,7 @@
   --rayon: 16px;
   --haut: env(safe-area-inset-top, 0px);
   --bas: env(safe-area-inset-bottom, 0px);
+  --bandeau: calc(var(--haut) + 52px);
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -30,17 +31,17 @@ input { font: inherit; color: inherit; }
 svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
 /* ---------- Chargement ---------- */
-.chargement { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; color: var(--doux); }
+.chargement { position: fixed; inset: var(--bandeau) 0 0 0; display: grid; place-content: center; justify-items: center; gap: 12px; color: var(--doux); }
 .chargement img { border-radius: 20px; }
 .nom-appli { margin: 4px 0 0; font-size: 26px; color: var(--encre); letter-spacing: -.3px; }
 
 /* ---------- Écrans + swipe ---------- */
-#app { position: fixed; inset: 0; overflow: clip; }
-.ecrans { display: flex; width: 200%; height: 100%; transition: transform .32s cubic-bezier(.2,.8,.2,1); touch-action: pan-y; }
+#app { position: fixed; inset: var(--bandeau) 0 0 0; overflow: clip; }
+.ecrans { display: flex; width: 300%; height: 100%; transition: transform .32s cubic-bezier(.2,.8,.2,1); touch-action: pan-y; }
 .ecrans.glisse { transition: none; }
 .ecran {
-  width: 50%; height: 100%; overflow-y: auto; -webkit-overflow-scrolling: touch;
-  padding: calc(var(--haut) + 12px) 16px calc(var(--bas) + 64px);
+  width: calc(100% / 3); height: 100%; overflow-y: auto; -webkit-overflow-scrolling: touch;
+  padding: 12px 16px calc(var(--bas) + 64px);
 }
 .ecran > * { max-width: 520px; margin-left: auto; margin-right: auto; }
 .points { position: fixed; left: 0; right: 0; bottom: calc(var(--bas) + 14px); display: flex; justify-content: center; gap: 10px; pointer-events: none; }
@@ -92,7 +93,6 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .pastille::after { content: ""; position: absolute; inset: -12px; }
 .vignette.eteinte { opacity: .5; }
 .vignette.eteinte .pastille { background: #fff; box-shadow: inset 0 0 0 2px #C9BDB2; }
-.vignette.eteinte .kcal { text-decoration: line-through; }
 
 .bloc-micros { margin-top: 18px; background: var(--carte); border-radius: var(--rayon); box-shadow: var(--ombre); padding: 0 16px; }
 .bloc-micros summary { padding: 14px 0; font-weight: 600; list-style: none; display: flex; justify-content: space-between; }
@@ -157,11 +157,14 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .btn:active { filter: brightness(.92); }
 .btn-clair { background: var(--fond); color: var(--encre); box-shadow: inset 0 0 0 1px var(--ligne); }
 .btn-rond { width: 48px; height: 48px; border-radius: 50%; background: var(--fond); font-size: 24px; box-shadow: inset 0 0 0 1px var(--ligne); }
+.btn-rond.petit { width: 36px; height: 36px; font-size: 20px; }
+.btn-large { width: 100%; gap: 8px; margin-bottom: 14px; }
+.btn-large svg { width: 20px; height: 20px; }
 
 /* ---------- Page repas ---------- */
-.page { position: fixed; inset: 0; background: var(--fond); display: flex; flex-direction: column; z-index: 10; animation: entre .28s cubic-bezier(.2,.8,.2,1); }
+.page { position: fixed; inset: var(--bandeau) 0 0 0; background: var(--fond); display: flex; flex-direction: column; z-index: 10; animation: entre .28s cubic-bezier(.2,.8,.2,1); }
 @keyframes entre { from { transform: translateX(100%); } to { transform: none; } }
-.page-entete { display: flex; align-items: center; justify-content: space-between; padding: calc(var(--haut) + 8px) 8px 0; }
+.page-entete { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 0; }
 .page-titre { text-align: center; }
 .page-titre h2 { margin: 0; font-size: 19px; }
 .page-titre span { font-size: 14px; color: var(--doux); }
@@ -171,7 +174,7 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .recherche-barre .loupe { color: var(--doux); width: 20px; height: 20px; flex: none; }
 .recherche-barre input { flex: 1; min-width: 0; border: 0; outline: none; background: none; height: 48px; }
 .recherche-barre input::-webkit-search-cancel-button { display: none; }
-#btn-scan { color: var(--terre); }
+.btn-scan { color: var(--terre); }
 .tout-ciqual { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--doux); margin-top: 8px; }
 .tout-ciqual input { accent-color: var(--terre); }
 .page-contenu { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 4px 16px calc(var(--bas) + 24px); }
@@ -195,13 +198,22 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .puce { flex: none; background: var(--carte); border-radius: 20px; padding: 8px 12px; font-size: 14px; box-shadow: 0 1px 2px rgba(60,40,30,.06); white-space: nowrap; }
 .puce small { color: var(--doux); margin-left: 4px; }
 
-.boisson-cat { margin-bottom: 10px; }
-.boisson { background: var(--carte); border-radius: 12px; padding: 10px 12px; margin-bottom: 6px; box-shadow: 0 1px 2px rgba(60,40,30,.05); }
-.boisson .nom { font-weight: 550; margin-bottom: 6px; }
+.sugg-cat { margin-bottom: 10px; }
+.sugg { background: var(--carte); border-radius: 12px; padding: 10px 12px; margin-bottom: 6px; box-shadow: 0 1px 2px rgba(60,40,30,.05); }
+.sugg .nom { font-weight: 550; margin-bottom: 6px; }
 .formats { display: flex; flex-wrap: wrap; gap: 6px; }
-.format { background: #F3E3EB; color: var(--alc); border-radius: 10px; padding: 7px 10px; font-size: 13.5px; font-weight: 600; }
-.format small { font-weight: 500; opacity: .8; margin-left: 4px; }
-.format:active { filter: brightness(.94); }
+.format { position: relative; background: var(--fond); color: var(--encre); border-radius: 10px; padding: 7px 10px; font-size: 13.5px; font-weight: 600; box-shadow: inset 0 0 0 1px var(--ligne); transition: background .2s, color .2s; }
+.format small { font-weight: 500; color: var(--doux); margin-left: 4px; }
+.format:active { transform: scale(.96); }
+.format.pris { background: var(--vert-clair); color: var(--vert); box-shadow: inset 0 0 0 1.5px var(--vert); }
+.format.pris small { color: var(--vert); }
+.format .nb { position: absolute; top: -7px; right: -6px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--vert); color: #fff; font-size: 11.5px; font-weight: 700; display: grid; place-items: center; }
+
+/* Éléments ajoutés au repas : vert */
+.ligne.ajoute { background: var(--vert-clair); box-shadow: inset 4px 0 0 var(--vert); }
+.ligne.ajoute .droite { color: var(--vert); }
+.puce.pris { background: var(--vert-clair); color: var(--vert); }
+.badge.recette { background: var(--terre-clair); color: var(--terre); }
 
 /* ---------- Feuille quantité ---------- */
 .voile { position: fixed; inset: 0; background: rgba(40, 25, 20, .35); z-index: 20; animation: fondu .2s; }
@@ -233,3 +245,58 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 
 /* ---------- Toast ---------- */
 .toast { position: fixed; left: 50%; bottom: calc(var(--bas) + 48px); transform: translateX(-50%); background: var(--encre); color: #fff; padding: 10px 16px; border-radius: 12px; font-size: 14px; z-index: 40; max-width: 90%; text-align: center; animation: fondu .2s; }
+
+/* ---------- Bandeau ---------- */
+.bandeau { position: fixed; top: 0; left: 0; right: 0; height: var(--bandeau); padding-top: var(--haut); background: var(--terre); display: flex; align-items: center; justify-content: center; z-index: 15; box-shadow: 0 2px 10px rgba(120, 50, 30, .18); }
+.bandeau-logo { height: 46px; width: 58px; display: grid; place-items: center; }
+.bandeau-logo svg { width: 54px; height: 44px; stroke: none; fill: initial; filter: drop-shadow(0 2px 2px rgba(80, 30, 15, .25)); }
+.bandeau-logo:active svg { transform: rotate(-8deg) scale(1.08); transition: transform .15s; }
+
+/* ---------- Recettes ---------- */
+.recettes .carte-recette { display: block; text-align: left; width: 100%; background: var(--carte); border-radius: var(--rayon); padding: 14px 16px; box-shadow: var(--ombre); }
+.carte-recette .nom { display: block; font-weight: 650; font-size: 17px; }
+.carte-recette .sec { display: block; font-size: 13px; color: var(--doux); margin-top: 2px; }
+.carte-recette .kcal { display: block; margin-top: 8px; font-weight: 700; }
+.carte-recette .kcal small { color: var(--doux); font-weight: 500; }
+.recette-contenu { padding-top: 10px; padding-bottom: 110px; }
+.recette-nom { width: 100%; border: 0; border-bottom: 2px solid var(--ligne); background: none; font-size: 24px; font-weight: 700; padding: 8px 2px; outline: none; margin-bottom: 14px; }
+.recette-nom:focus { border-bottom-color: var(--terre); }
+.recette-reglages { padding-top: 4px; }
+.pas-a-pas { display: inline-flex; align-items: center; gap: 12px; }
+.pas-a-pas b { min-width: 28px; text-align: center; font-size: 20px; }
+.recette-totaux { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.recette-totaux > div { background: var(--carte); border-radius: 14px; padding: 12px 14px; box-shadow: 0 1px 2px rgba(60,40,30,.05); }
+.recette-totaux .t { font-size: 12px; font-weight: 700; color: var(--doux); text-transform: uppercase; letter-spacing: .05em; }
+.recette-totaux .v { font-size: 24px; font-weight: 700; }
+.recette-totaux .v small { font-size: 13px; color: var(--doux); font-weight: 500; }
+.recette-totaux .m { font-size: 13px; color: var(--doux); }
+.recherche-recette { padding: 0 0 8px; }
+.sous-titre small { text-transform: none; letter-spacing: 0; font-weight: 500; }
+.page-pied { position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 16px calc(var(--bas) + 14px); background: linear-gradient(transparent, var(--fond) 35%); }
+.page-pied .btn { width: 100%; }
+
+/* ---------- Animation d'ajout ---------- */
+.fete { position: fixed; inset: 0; z-index: 50; pointer-events: none; display: grid; place-items: center; }
+.fete-scene { position: relative; width: 190px; height: 190px; animation: fete-sort .35s ease-in 1.15s forwards; }
+.fete-scene svg { width: 100%; height: 100%; overflow: visible; fill: initial; stroke: none; }
+.fete-pain { transform-origin: 50% 60%; animation: fete-pop .45s cubic-bezier(.3,1.6,.5,1) both; }
+.fete-croc { transform-box: fill-box; transform-origin: center; transform: scale(0); animation: fete-croc .16s ease-out forwards; }
+.fete-croc:nth-child(2) { animation-delay: .35s; } .fete-croc:nth-child(3) { animation-delay: .55s; } .fete-croc:nth-child(4) { animation-delay: .75s; }
+.miette { position: absolute; width: 9px; height: 7px; border-radius: 40%; background: #EADCC9; box-shadow: inset -2px -1px 0 #C9A985; left: 72%; top: 28%; opacity: 0; animation: miette .7s ease-out forwards; }
+.fete-texte { position: absolute; left: 50%; bottom: -8px; transform: translateX(-50%); white-space: nowrap; font-size: 26px; font-weight: 800; color: var(--terre); text-shadow: 0 2px 0 #fff, 0 0 12px #fff; animation: fete-texte .45s cubic-bezier(.3,1.7,.5,1) .55s both; }
+.verre { transform-box: fill-box; }
+.verre.g { transform-origin: 100% 100%; animation: trinque-g .5s ease-in-out .1s both; }
+.verre.d { transform-origin: 0% 100%; animation: trinque-d .5s ease-in-out .1s both; }
+.etincelle { transform-box: fill-box; transform-origin: center; opacity: 0; animation: etincelle .45s ease-out .45s both; }
+@keyframes fete-pop { from { transform: scale(0) rotate(-25deg); } to { transform: none; } }
+@keyframes fete-croc { to { transform: scale(1); } }
+@keyframes fete-sort { to { transform: translateY(-30px) scale(.6); opacity: 0; } }
+@keyframes fete-texte { from { transform: translateX(-50%) scale(0); } to { transform: translateX(-50%) scale(1); } }
+@keyframes miette { 0% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translate(var(--x), var(--y)) rotate(var(--r)); } }
+@keyframes trinque-g { 0% { transform: rotate(-20deg) translateX(-30px); } 60% { transform: rotate(12deg) translateX(6px); } 100% { transform: rotate(6deg); } }
+@keyframes trinque-d { 0% { transform: rotate(20deg) translateX(30px); } 60% { transform: rotate(-12deg) translateX(-6px); } 100% { transform: rotate(-6deg); } }
+@keyframes etincelle { from { opacity: 1; transform: scale(.2); } to { opacity: 0; transform: scale(1.4); } }
+.lien { color: var(--terre); font-weight: 600; font-size: 15px; padding: 4px 0; }
+.sous-cat { margin: 10px 0 6px; font-size: 14px; color: var(--encre); font-weight: 650; }
+#recette-supprimer[hidden] { display: grid !important; visibility: hidden; }
+.fete-scene::before { content: ""; position: absolute; inset: -40px; border-radius: 50%; background: radial-gradient(circle, rgba(251, 247, 241, .95) 35%, rgba(251, 247, 241, 0) 70%); }

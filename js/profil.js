@@ -64,10 +64,11 @@ export function calculer(p) {
   res.eat = r(((p.course_km || 0) * res.kcal_km + (p.sport_kcal || 0)) / 7);
   res.epoc = r(res.eat * 0.1);
   res.tdae = res.neat + res.eat + res.epoc;
-  res.pal = r(1 + res.tdae / res.bmr, 2);
   res.tdee = res.bmr + res.tdae;
   res.tef = r(res.tdee * 0.1);
   res.tdee_tef = res.tdee + res.tef;
+  // PAL au sens FAO/OMS : dépense totale (effet thermique des aliments compris) ÷ métabolisme de base
+  res.pal = r(res.tdee_tef / res.bmr, 2);
   res.eau = sexe === 'H' ? 2.5 : 2.0;
 
   // Objectif
@@ -97,9 +98,10 @@ export function niveauImc(imc) {
   if (imc < 40) return 'Obésité sévère';
   return 'Obésité morbide';
 }
+// Repères FAO/OMS/UNU (2001)
 export function niveauPal(pal) {
-  if (pal < 1.4) return 'Très sédentaire';
-  if (pal < 1.7) return 'Sédentaire à peu actif';
+  if (pal < 1.4) return 'Inactif';
+  if (pal < 1.7) return 'Légèrement actif';
   if (pal < 2) return 'Actif';
   return 'Très actif';
 }
@@ -185,7 +187,7 @@ function afficherResultats(p, res) {
       ${tuile('IMC', fmt(res.imc, 1), '', niveauImc(res.imc))}
       ${tuile('ÂGE', res.age, 'ans', '')}
       ${tuile('BMR', fmt(res.bmr), 'kcal', res.bmr_ref === 'katch' ? 'Métabolisme de base (Katch-McArdle)' : 'Métabolisme de base (Mifflin-St Jeor)')}
-      ${tuile('PAL', fmt(res.pal, 2), '', niveauPal(res.pal))}
+      ${tuile('PAL', fmt(res.pal, 2), '', `${niveauPal(res.pal)} · 1,4 → 1,69 léger, 1,7 → 1,99 actif, 2+ très actif`)}
       ${tuile('NEAT', fmt(res.neat), 'kcal', `Activité hors sport (${fmt(p.pas || 0)} pas)`)}
       ${tuile('EAT', fmt(res.eat), 'kcal', 'Sport, moyenne par jour')}
       ${tuile('EPOC', fmt(res.epoc), 'kcal', 'Dépense post-effort (10 % de l\'EAT)')}

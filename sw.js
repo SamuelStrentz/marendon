@@ -1,8 +1,8 @@
 // Cache hors ligne de l'application (la base de l'utilisateur vit dans IndexedDB, pas ici).
-const VERSION = 'marendon-lot1';
+const VERSION = 'marendon-lot2';
 const FICHIERS = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',
-  'js/app.js', 'js/db.js', 'js/nutrition.js', 'js/profil.js', 'js/scan.js', 'js/util.js',
+  'js/app.js', 'js/anim.js', 'js/db.js', 'js/nutrition.js', 'js/profil.js', 'js/scan.js', 'js/util.js',
   'lib/sql-wasm.js', 'lib/sql-wasm.wasm', 'data/base.db',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
 ];

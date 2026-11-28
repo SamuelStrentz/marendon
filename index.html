@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#FBF7F1">
+  <meta name="theme-color" content="#C4573A">
   <meta name="description" content="Lo Marendon! — suivi des calories, macros et micronutriments">
   <title>Lo Marendon!</title>
   <link rel="manifest" href="manifest.webmanifest">
@@ -11,6 +11,34 @@
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
+  <!-- Pain réutilisé par le bandeau et l'animation -->
+  <svg width="0" height="0" style="position:absolute;fill:initial;stroke:none" aria-hidden="true">
+    <defs>
+      <g id="pain">
+        <g transform="rotate(-7 256 300)">
+          <path d="M78 352C78 210 160 116 256 116S434 210 434 352Q434 394 394 394H118Q78 394 78 352Z" fill="#7A3A22"/>
+          <path d="M102 350C102 232 172 142 256 142S410 232 410 350Q410 372 390 372H122Q102 372 102 350Z" fill="#FBF7F1"/>
+          <g fill="#EADCC9">
+            <ellipse cx="190" cy="250" rx="16" ry="11"/><ellipse cx="252" cy="214" rx="11" ry="8"/><ellipse cx="300" cy="268" rx="18" ry="12"/>
+            <ellipse cx="216" cy="318" rx="12" ry="8"/><ellipse cx="158" cy="320" rx="9" ry="6"/><ellipse cx="270" cy="332" rx="9" ry="6"/>
+            <ellipse cx="340" cy="320" rx="10" ry="7"/><ellipse cx="236" cy="268" rx="6" ry="4"/><ellipse cx="330" cy="215" rx="7" ry="5"/>
+          </g>
+          <g fill="#F3E6D6"><circle cx="200" cy="140" r="3.5"/><circle cx="236" cy="128" r="3"/><circle cx="276" cy="127" r="3.5"/><circle cx="168" cy="158" r="3"/><circle cx="130" cy="210" r="3"/></g>
+        </g>
+      </g>
+      <mask id="croc-logo" maskUnits="userSpaceOnUse" x="60" y="96" width="400" height="320">
+        <rect x="60" y="96" width="400" height="320" fill="#fff"/>
+        <g transform="rotate(-7 256 300)" fill="#000"><circle cx="380" cy="128" r="50"/><circle cx="428" cy="194" r="50"/><circle cx="448" cy="262" r="38"/></g>
+      </mask>
+    </defs>
+  </svg>
+
+  <header class="bandeau" id="bandeau">
+    <button class="bandeau-logo" id="bandeau-logo" aria-label="Lo Marendon! — accueil">
+      <svg viewBox="60 96 400 320"><use href="#pain" mask="url(#croc-logo)"/></svg>
+    </button>
+  </header>
+
   <div id="chargement" class="chargement">
     <img src="icons/icon-192.png" alt="" width="88" height="88">
     <h1 class="nom-appli">Lo Marendon!</h1>
@@ -20,21 +48,26 @@
   <main id="app" hidden>
     <div class="ecrans" id="ecrans">
 
+      <!-- ===== Recettes (écran de gauche) ===== -->
+      <section class="ecran" id="ecran-recettes" aria-label="Recettes">
+        <h1 class="titre-ecran">Mes recettes</h1>
+        <button class="btn btn-large" id="btn-nouvelle-recette">
+          <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg> Nouvelle recette
+        </button>
+        <div id="liste-recettes" class="liste recettes"></div>
+      </section>
+
       <!-- ===== Accueil ===== -->
       <section class="ecran" id="ecran-accueil" aria-label="Accueil">
         <header class="jour">
-          <button class="btn-icone" id="jour-prec" aria-label="Jour précédent">
-            <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
-          </button>
+          <button class="btn-icone" id="jour-prec" aria-label="Jour précédent"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
           <button class="jour-libelle" id="jour-libelle">Aujourd'hui</button>
-          <button class="btn-icone" id="jour-suiv" aria-label="Jour suivant">
-            <svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>
-          </button>
+          <button class="btn-icone" id="jour-suiv" aria-label="Jour suivant"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
         </header>
 
         <div class="bilan">
           <div class="bilan-total"><span id="total-kcal">0</span><small>kcal</small></div>
-          <div class="bilan-sous" id="bilan-sous">Complète ton profil pour avoir un objectif</div>
+          <div class="bilan-sous" id="bilan-sous"></div>
           <div class="jauge"><div class="jauge-remplie" id="jauge-kcal"></div></div>
           <div class="macros" id="macros-jour"></div>
         </div>
@@ -47,7 +80,7 @@
         </details>
       </section>
 
-      <!-- ===== Profil ===== -->
+      <!-- ===== Profil (écran de droite) ===== -->
       <section class="ecran" id="ecran-profil" aria-label="Profil">
         <h1 class="titre-ecran">Profil</h1>
 
@@ -68,9 +101,9 @@
           <fieldset class="carte">
             <legend>Activité</legend>
             <label class="champ"><span>Pas par jour</span><span class="saisie"><input name="pas" type="number" inputmode="numeric" step="100"><em>pas</em></span></label>
-            <label class="champ"><span>Calories par pas</span><span class="saisie"><input name="kcal_pas" type="number" inputmode="decimal" step="0.001" data-auto="kcal_pas"><em>kcal</em></span></label>
+            <label class="champ"><span>Calories par pas</span><span class="saisie"><input name="kcal_pas" type="number" inputmode="decimal" step="0.001"><em>kcal</em></span></label>
             <label class="champ"><span>Course par semaine</span><span class="saisie"><input name="course_km" type="number" inputmode="decimal" step="1"><em>km</em></span></label>
-            <label class="champ"><span>Calories par km couru</span><span class="saisie"><input name="kcal_km" type="number" inputmode="decimal" step="1" data-auto="kcal_km"><em>kcal</em></span></label>
+            <label class="champ"><span>Calories par km couru</span><span class="saisie"><input name="kcal_km" type="number" inputmode="decimal" step="1"><em>kcal</em></span></label>
             <label class="champ"><span>Autres sports par semaine</span><span class="saisie"><input name="sport_kcal" type="number" inputmode="numeric" step="50"><em>kcal</em></span></label>
             <p class="aide">Laisse « calories par pas » et « par km » vides pour une estimation selon ton poids.</p>
           </fieldset>
@@ -119,8 +152,9 @@
     </div>
 
     <nav class="points" aria-label="Écrans">
-      <button class="point actif" data-ecran="0" aria-label="Accueil"></button>
-      <button class="point" data-ecran="1" aria-label="Profil"></button>
+      <button class="point" data-ecran="0" aria-label="Recettes"></button>
+      <button class="point actif" data-ecran="1" aria-label="Accueil"></button>
+      <button class="point" data-ecran="2" aria-label="Profil"></button>
     </nav>
   </main>
 
@@ -128,10 +162,7 @@
   <section class="page" id="page-repas" hidden>
     <header class="page-entete">
       <button class="btn-icone" data-fermer aria-label="Retour"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
-      <div class="page-titre">
-        <h2 id="repas-titre">Repas</h2>
-        <span id="repas-kcal">0 kcal</span>
-      </div>
+      <div class="page-titre"><h2 id="repas-titre">Repas</h2><span id="repas-kcal">0 kcal</span></div>
       <span class="btn-icone"></span>
     </header>
     <div class="macros macros-repas" id="repas-macros"></div>
@@ -139,8 +170,8 @@
     <div class="recherche">
       <div class="recherche-barre">
         <svg viewBox="0 0 24 24" class="loupe"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
-        <input id="recherche" type="search" placeholder="Rechercher un aliment" enterkeyhint="search" autocomplete="off">
-        <button class="btn-icone" id="btn-scan" aria-label="Scanner un code-barres">
+        <input id="recherche" type="search" placeholder="Rechercher un aliment ou une recette" enterkeyhint="search" autocomplete="off">
+        <button class="btn-icone btn-scan" id="btn-scan" aria-label="Scanner un code-barres">
           <svg viewBox="0 0 24 24"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M7 9v6M10 9v6M13 9v6M16 9v6"/></svg>
         </button>
       </div>
@@ -157,8 +188,54 @@
           <summary>Micronutriments du repas</summary>
           <div id="micros-repas"></div>
         </details>
-        <div id="boissons" hidden></div>
+        <div id="suggestions" hidden></div>
       </div>
+    </div>
+  </section>
+
+  <!-- ===== Éditeur de recette ===== -->
+  <section class="page" id="page-recette" hidden>
+    <header class="page-entete">
+      <button class="btn-icone" data-fermer aria-label="Retour"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <div class="page-titre"><h2 id="recette-titre">Nouvelle recette</h2><span id="recette-sous">0 ingrédient</span></div>
+      <button class="btn-icone" id="recette-supprimer" aria-label="Supprimer la recette" hidden>
+        <svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>
+      </button>
+    </header>
+
+    <div class="page-contenu recette-contenu">
+      <input class="recette-nom" id="recette-nom" type="text" placeholder="Nom du plat (ex : croziflette)" autocomplete="off">
+
+      <div class="carte recette-reglages">
+        <div class="champ"><span>Nombre de portions</span>
+          <span class="pas-a-pas">
+            <button class="btn-rond petit" data-portions="-1" aria-label="Une portion de moins">−</button>
+            <b id="recette-portions">4</b>
+            <button class="btn-rond petit" data-portions="1" aria-label="Une portion de plus">+</button>
+          </span>
+        </div>
+        <label class="champ"><span>Poids du plat cuit <small>(optionnel)</small></span><span class="saisie"><input id="recette-cuit" type="number" inputmode="decimal" step="1" placeholder="—"><em>g</em></span></label>
+        <p class="aide">Pèse le plat fini si tu veux ensuite saisir le poids de ton assiette. Sinon, la recette se compte en portions.</p>
+      </div>
+
+      <div class="recette-totaux" id="recette-totaux"></div>
+
+      <h3 class="sous-titre">Ingrédients <small>(pesés crus)</small></h3>
+      <div class="recherche recherche-recette">
+        <div class="recherche-barre">
+          <svg viewBox="0 0 24 24" class="loupe"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+          <input id="rec-recherche" type="search" placeholder="Ajouter un ingrédient" enterkeyhint="search" autocomplete="off">
+          <button class="btn-icone btn-scan" id="rec-scan" aria-label="Scanner un ingrédient">
+            <svg viewBox="0 0 24 24"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M7 9v6M10 9v6M13 9v6M16 9v6"/></svg>
+          </button>
+        </div>
+        <label class="tout-ciqual"><input type="checkbox" id="rec-tout"> Toute la table Ciqual</label>
+      </div>
+      <div id="rec-resultats" class="liste" hidden></div>
+      <div id="recette-ingredients" class="liste"></div>
+    </div>
+    <div class="page-pied">
+      <button class="btn" id="recette-enregistrer">Enregistrer la recette</button>
     </div>
   </section>
 
@@ -193,6 +270,9 @@
     </form>
     <button class="btn btn-clair scan-fermer" data-fermer>Fermer</button>
   </section>
+
+  <!-- ===== Animation d'ajout ===== -->
+  <div class="fete" id="fete" hidden aria-hidden="true"></div>
 
   <div class="toast" id="toast" hidden></div>
 

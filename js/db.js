@@ -1,5 +1,6 @@
 // Base SQLite (sql.js) gardée en mémoire et sauvegardée dans IndexedDB après chaque modification.
 const IDB_NOM = 'marendon';
+const VERSION_BASE = 2;   // à augmenter quand data/base.db change
 const IDB_STORE = 'fichiers';
 const CLE_DB = 'base';
 
@@ -45,7 +46,11 @@ export async function ouvrir(onEtape) {
     db = new SQL.Database(new Uint8Array(await rep.arrayBuffer()));
     await sauverMaintenant();
   }
-  db.exec('PRAGMA foreign_keys = ON');
+  const version = +(un("SELECT valeur FROM meta WHERE cle = 'version_base'")?.valeur ?? 0);
+  if (version < VERSION_BASE) {
+    onEtape?.('Mise à jour de la base…');
+    await mettreAJourBase();
+  }
   if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
   return db;
 }
@@ -76,6 +81,53 @@ export function sauver() {
 export async function sauverMaintenant() {
   clearTimeout(minuteur);
   await idbEcrire(CLE_DB, db.export());
+}
+
+// Remplace les données de référence (Ciqual, suggestions) sans toucher au journal, au profil,
+// aux produits scannés ni aux recettes. Les identifiants Ciqual restent identiques d'une version à l'autre.
+async function mettreAJourBase() {
+  const rep = await fetch('data/base.db', { cache: 'reload' });
+  const ref = new SQL.Database(new Uint8Array(await rep.arrayBuffer()));
+  const lire = sql => { const r = ref.exec(sql)[0]; return r ? r.values.map(v => Object.fromEntries(r.columns.map((c, i) => [c, v[i]]))) : []; };
+  const inserer = (table, lignes, conflit = '') => {
+    if (!lignes.length) return;
+    const cols = Object.keys(lignes[0]);
+    const st = db.prepare(`INSERT ${conflit} INTO ${table}(${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`);
+    for (const l of lignes) st.run(cols.map(c => l[c]));
+    st.free();
+  };
+  db.exec('BEGIN');
+  try {
+    // 1. Nouvelles tables et index
+    const existants = new Set(tous("SELECT name FROM sqlite_master").map(l => l.name));
+    for (const { name, sql } of lire("SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL AND type IN ('table', 'index') ORDER BY type DESC")) {
+      if (!existants.has(name)) db.exec(sql);
+    }
+    db.exec('DROP TABLE IF EXISTS boisson');
+    // 2. Données de référence
+    db.exec('DELETE FROM nutriment');
+    inserer('nutriment', lire('SELECT * FROM nutriment'));
+    const cols = lire("SELECT name FROM pragma_table_info('aliment') WHERE name NOT IN ('favori')").map(l => l.name);
+    const st = db.prepare(`INSERT INTO aliment(${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})
+      ON CONFLICT(id) DO UPDATE SET ${cols.filter(c => c !== 'id').map(c => `${c} = excluded.${c}`).join(', ')}`);
+    for (const l of lire(`SELECT ${cols.join(',')} FROM aliment`)) st.run(cols.map(c => l[c]));
+    st.free();
+    db.exec("DELETE FROM aliment_nutriment WHERE aliment_id IN (SELECT id FROM aliment WHERE source = 'ciqual')");
+    inserer('aliment_nutriment', lire('SELECT * FROM aliment_nutriment'));
+    db.exec("DELETE FROM portion WHERE aliment_id IN (SELECT id FROM aliment WHERE source = 'ciqual')");
+    inserer('portion', lire('SELECT aliment_id, libelle, grammes, ordre FROM portion'));
+    db.exec('DELETE FROM suggestion');
+    inserer('suggestion', lire('SELECT * FROM suggestion'));
+    db.exec('DELETE FROM meta');
+    inserer('meta', lire('SELECT * FROM meta'));
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  } finally {
+    ref.close();
+  }
+  await sauverMaintenant();
 }
 
 export function exporter() {
