@@ -51,8 +51,8 @@ export function ajouter(date, repas, alimentId, grammes, libelle = null) {
   executer('INSERT INTO journal(date, repas, aliment_id, grammes, libelle_portion, ajout) VALUES (?, ?, ?, ?, ?, ?)',
     [date, repas, alimentId, grammes, libelle, new Date().toISOString()]);
 }
-export function modifier(id, grammes) {
-  executer('UPDATE journal SET grammes = ?, libelle_portion = NULL WHERE id = ?', [grammes, id]);
+export function modifier(id, grammes, libelle = null) {
+  executer('UPDATE journal SET grammes = ?, libelle_portion = ? WHERE id = ?', [grammes, libelle, id]);
 }
 export function supprimer(id) {
   executer('DELETE FROM journal WHERE id = ?', [id]);
@@ -317,4 +317,93 @@ export function supprimerAlimentPerso(id) {
   if (utilise) { executer('UPDATE aliment SET visible = 0 WHERE id = ?', [id]); return; }
   for (const t of ['portion', 'aliment_nutriment']) executer(`DELETE FROM ${t} WHERE aliment_id = ?`, [id]);
   executer('DELETE FROM aliment WHERE id = ?', [id]);
+}
+
+// ---------- Partage de recettes ----------
+// Format autonome : chaque ingrédient Ciqual est désigné par son code, les autres embarquent leurs valeurs.
+export const FORMAT_RECETTES = 'lo-marendon/recettes';
+
+function valeursAliment(id) {
+  return Object.fromEntries(tous(`SELECT n.code, an.valeur FROM aliment_nutriment an JOIN nutriment n ON n.id = an.nutriment_id
+    WHERE an.aliment_id = ?`, [id]).map(l => [l.code, Math.round(l.valeur * 10000) / 10000]));
+}
+
+export function exporterRecettes(ids) {
+  const vues = new Set();
+  const recettes = [];
+  const ajouter = id => {
+    if (vues.has(id)) return;
+    vues.add(id);
+    const r = lireRecette(id);
+    if (!r) return;
+    const ingredients = r.ingredients.map(i => {
+      const a = aliment(i.alimentId);
+      const ref = { source: a.source, nom: a.nom_court || a.nom };
+      if (a.source === 'ciqual') ref.code = a.code_source;
+      else if (a.source === 'recette') ajouter(a.id);          // la sous-recette part avec
+      else {
+        if (a.source === 'off') ref.code = a.code_source;
+        ref.marque = a.marque;
+        ref.plaisir = a.plaisir ? 1 : 0;
+        ref.valeurs = valeursAliment(a.id);
+        const p = portions(a.id)[0];
+        if (p) ref.portion = { libelle: p.libelle, grammes: p.grammes };
+      }
+      return { grammes: i.grammes, aliment: ref };
+    });
+    recettes.push({ nom: r.nom, portions: r.portions, poids_cuit: r.poids_cuit || null, ingredients });
+  };
+  ids.forEach(ajouter);
+  return { format: FORMAT_RECETTES, version: 1, exporte_le: new Date().toISOString(), recettes };
+}
+
+function creerAlimentImporte(ref) {
+  const v = ref.valeurs || {};
+  const macros = ['kcal', 'proteines', 'glucides', 'sucres', 'lipides', 'ags', 'fibres', 'sel', 'alcool'];
+  executer(`INSERT INTO aliment(nom, nom_court, nom_recherche, source, code_source, marque, famille, visible, plaisir, date_maj, ${macros.join(',')})
+    VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ${macros.map(() => '?').join(',')})`,
+    [ref.nom, ref.nom, normaliser(`${ref.nom} ${ref.marque ?? ''}`), ref.source, ref.code ?? null, ref.marque ?? null,
+     ref.source === 'off' ? 'Produits scannés' : 'Mes aliments', ref.plaisir ? 1 : 0, dateIso(new Date()),
+     ...macros.map(c => v[c] ?? (c === 'alcool' ? 0 : null))]);
+  const id = dernierId();
+  for (const [code, valeur] of Object.entries(v)) {
+    if (typeof valeur === 'number' && isFinite(valeur)) executer('INSERT INTO aliment_nutriment(aliment_id, nutriment_id, valeur) SELECT ?, id, ? FROM nutriment WHERE code = ?', [id, valeur, code]);
+  }
+  if (ref.portion?.grammes > 0) executer('INSERT INTO portion(aliment_id, libelle, grammes, ordre) VALUES (?, ?, ?, 0)', [id, String(ref.portion.libelle || '1 portion'), ref.portion.grammes]);
+  return id;
+}
+
+function nomLibre(nom) {
+  let essai = nom, k = 2;
+  while (un("SELECT 1 AS x FROM aliment WHERE source = 'recette' AND visible = 1 AND nom = ?", [essai])) essai = `${nom} (${k++})`;
+  return essai;
+}
+
+export function importerRecettes(donnees) {
+  if (donnees?.format !== FORMAT_RECETTES || !Array.isArray(donnees.recettes)) throw new Error("Ce fichier n'est pas un partage de recettes Lo Marendon!");
+  const parNom = {};          // recettes créées par cet import (pour les sous-recettes)
+  const importees = [];
+  const manquants = new Set();
+  for (const r of donnees.recettes) {
+    const ingredients = [];
+    for (const ing of r.ingredients || []) {
+      const ref = ing.aliment || {};
+      let id = null;
+      if (ref.source === 'ciqual') id = un("SELECT id FROM aliment WHERE source = 'ciqual' AND code_source = ?", [String(ref.code)])?.id;
+      else if (ref.source === 'recette') id = parNom[ref.nom] ?? un("SELECT id FROM aliment WHERE source = 'recette' AND visible = 1 AND nom = ?", [ref.nom])?.id;
+      else if (ref.source === 'off' && ref.code) id = un("SELECT id FROM aliment WHERE source = 'off' AND code_source = ?", [String(ref.code)])?.id ?? creerAlimentImporte(ref);
+      else if (ref.nom) id = un("SELECT id FROM aliment WHERE source = 'perso' AND visible = 1 AND lower(nom) = lower(?)", [ref.nom])?.id ?? creerAlimentImporte({ ...ref, source: 'perso' });
+      const g = Number(ing.grammes);
+      if (id && g > 0) {
+        const a = aliment(id);
+        ingredients.push({ alimentId: id, grammes: g, kcal: a.kcal, proteines: a.proteines, glucides: a.glucides, lipides: a.lipides });
+      } else manquants.add(ref.nom || '?');
+    }
+    if (!ingredients.length) continue;
+    const nom = nomLibre(String(r.nom || 'Recette importée').slice(0, 80));
+    const id = enregistrerRecette({ id: null, nom, portions: Math.max(1, Number(r.portions) || 1), poids_cuit: Number(r.poids_cuit) || null, ingredients });
+    parNom[r.nom] = id;
+    importees.push(nom);
+  }
+  return { importees, manquants: [...manquants] };
 }

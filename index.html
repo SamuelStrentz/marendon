@@ -54,6 +54,10 @@
         <button class="btn btn-large" id="btn-nouvelle-recette">
           <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg> Nouvelle recette
         </button>
+        <div class="boutons boutons-recettes">
+          <button class="btn btn-clair" id="btn-partager-recettes"><svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/></svg> Partager</button>
+          <label class="btn btn-clair"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg> Importer<input type="file" id="import-recettes" accept=".json,.txt,application/json,text/plain" hidden></label>
+        </div>
         <div id="liste-recettes" class="liste recettes"></div>
       </section>
 
@@ -70,9 +74,9 @@
         </header>
 
         <div class="bilan">
-          <div class="bilan-total"><span id="total-kcal">0</span><small>kcal</small></div>
+          <div class="bilan-total" id="bilan-total"><span id="total-kcal">0</span><small id="total-unite">kcal</small></div>
           <div class="bilan-sous" id="bilan-sous"></div>
-          <div class="jauge"><div class="jauge-remplie" id="jauge-kcal"></div></div>
+          <div class="jauge"><div class="jauge-remplie" id="jauge-kcal"></div><div class="jauge-depasse" id="jauge-depasse"></div></div>
           <div class="macros" id="macros-jour"></div>
         </div>
 
@@ -306,10 +310,11 @@
     <h3 id="feuille-nom">Aliment</h3>
     <p class="feuille-info" id="feuille-info"></p>
     <div class="quantite">
-      <button class="btn-rond" data-delta="-10" aria-label="Moins 10 g">−</button>
-      <span class="saisie grande"><input id="feuille-grammes" type="number" inputmode="decimal" step="1"><em>g</em></span>
-      <button class="btn-rond" data-delta="10" aria-label="Plus 10 g">+</button>
+      <button class="btn-rond" data-delta="-1" aria-label="Moins">−</button>
+      <span class="saisie grande"><input id="feuille-grammes" type="number" inputmode="decimal" step="1"><em id="feuille-unite">g</em></span>
+      <button class="btn-rond" data-delta="1" aria-label="Plus">+</button>
     </div>
+    <p class="feuille-equiv" id="feuille-equiv"></p>
     <div class="portions" id="feuille-portions"></div>
     <div class="feuille-calcul" id="feuille-calcul"></div>
     <div class="boutons">
@@ -334,6 +339,19 @@
       <button class="btn btn-clair" id="act-supprimer" hidden>Supprimer</button>
       <button class="btn btn-clair" id="act-annuler">Annuler</button>
       <button class="btn" id="act-valider">Ajouter</button>
+    </div>
+  </section>
+
+  <!-- ===== Choix des recettes à partager ===== -->
+  <section class="feuille" id="feuille-export" hidden aria-modal="true" role="dialog">
+    <div class="feuille-poignee"></div>
+    <h3>Partager des recettes</h3>
+    <p class="feuille-info">Le fichier contient les ingrédients et leurs valeurs : la personne qui l'importe dans Lo Marendon! retrouve les recettes à l'identique.</p>
+    <label class="champ"><span><b>Tout sélectionner</b></span><input type="checkbox" class="interrupteur" id="export-tout" checked></label>
+    <div id="export-liste" class="export-liste"></div>
+    <div class="boutons">
+      <button class="btn btn-clair" id="export-annuler">Annuler</button>
+      <button class="btn" id="export-valider">Partager</button>
     </div>
   </section>
 

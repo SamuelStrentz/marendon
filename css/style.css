@@ -391,3 +391,24 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .activites-tete h2 { float: none; width: auto; }
 .activites-tete span { white-space: nowrap; }
 .reco-aliments.reduire .puce { background: var(--fond); color: var(--encre); box-shadow: inset 0 0 0 1px var(--ligne); }
+
+/* ---------- Lot 4 ---------- */
+:root { --rouge: #C62828; }
+.bilan-total.depasse, .bilan-total.depasse small { color: var(--rouge); }
+.bilan-total small { display: block; margin: 2px 0 0; font-size: 15px; letter-spacing: 0; }
+.jauge { display: flex; gap: 2px; background: var(--ligne); }
+.jauge-remplie { border-radius: 6px 0 0 6px; }
+.jauge-remplie:has(+ .jauge-depasse[hidden]) { border-radius: 6px; }
+.jauge-depasse { height: 100%; background: var(--rouge); border-radius: 0 6px 6px 0; transition: width .4s; }
+.macro .mini { display: flex; gap: 2px; }
+.macro .mini i.trop { background: var(--rouge) !important; border-radius: 0 3px 3px 0; }
+.portions button.choisie { background: var(--terre); color: #fff; box-shadow: none; }
+.portions button.choisie small { color: rgba(255,255,255,.8); }
+.feuille-equiv { text-align: center; font-size: 14px; color: var(--doux); margin: 8px 0 0; min-height: 1.2em; }
+.boutons-recettes { margin: 0 0 14px; }
+.boutons-recettes .btn { gap: 8px; }
+.boutons-recettes svg, .btn svg { width: 20px; height: 20px; }
+.export-liste { max-height: 40vh; overflow-y: auto; }
+.export-liste .champ span small { color: var(--doux); margin-left: 4px; }
+.btn:disabled { opacity: .45; }
+.vignettes { grid-template-columns: minmax(0, 1fr); }
