@@ -1,17 +1,21 @@
 import * as db from './db.js';
 import * as N from './nutrition.js';
-import { initProfil } from './profil.js';
+import { initProfil, objectifDuJour, rafraichirProfil, enregistrer as enregistrerProfil } from './profil.js';
+import { recommandations } from './reco.js';
+import { initStats, afficherStats } from './stats.js';
 import { fmt, el, dateIso, libelleJour, toast } from './util.js';
 import { ouvrirScan } from './scan.js';
 import { celebrer } from './anim.js';
 
 const $ = id => document.getElementById(id);
-const NB_ECRANS = 3;
-const ACCUEIL = 1, PROFIL = 2;
+const NB_ECRANS = 4;
+const ACCUEIL = 1, PROFIL = 2, STATS = 3;
 const etat = {
   date: dateIso(new Date()),
   ecran: ACCUEIL,
   profil: null,        // résultat du calcul métabolique
+  p: {},               // valeurs saisies dans le profil
+  activite: null,      // activité en cours d'édition
   repas: null,         // repas ouvert
   feuille: null,       // { aliment, libelle, onValider, onSupprimer }
   recette: null,       // brouillon de recette en cours d'édition
@@ -28,12 +32,16 @@ async function demarrer() {
   $('chargement').hidden = true;
   $('app').hidden = false;
   allerA(ACCUEIL, false);
-  initProfil(res => { etat.profil = res; afficherAccueil(); });
+  initProfil((res, p) => { etat.profil = res; etat.p = p; afficherAccueil(); });
+  initStats({ objectifDuJour: date => objectifsDe(date) });
   initSwipe();
   initAccueil();
   initRepas();
   initRecettes();
   initFeuille();
+  initActivites();
+  initAlimentPerso();
+  initPesee();
   initDonnees();
   $('bandeau-logo').onclick = () => { if (!etat.repas && $('page-recette').hidden) allerA(ACCUEIL); };
   window.addEventListener('popstate', retourArriere);
@@ -58,6 +66,7 @@ function allerA(i, anime = true) {
   $('ecrans').style.transform = `translateX(${-100 / NB_ECRANS * i}%)`;
   if (!anime) requestAnimationFrame(() => $('ecrans').classList.remove('glisse'));
   document.querySelectorAll('.point').forEach((p, k) => p.classList.toggle('actif', k === i));
+  if (i === STATS) afficherStats();
 }
 
 function initSwipe() {
@@ -131,8 +140,11 @@ function macrosHtml(t, objectifs, afficherObjectif = true) {
     + (t.alcool >= 0.5 ? `<div class="ligne-alcool">dont alcool : ${fmt(t.alcool)} g (${fmt(t.alcool * 7)} kcal)</div>` : '');
 }
 
+function objectifsDe(date) {
+  return objectifDuJour(etat.profil, etat.p, N.kcalActivites(date), N.modeReel(date));
+}
 function objectifs() {
-  return etat.profil?.objectif ? etat.profil : null;
+  return objectifsDe(etat.date);
 }
 
 function afficherAccueil() {
@@ -147,6 +159,7 @@ function afficherAccueil() {
     $('bilan-sous').innerHTML = reste >= 0
       ? `sur <b>${fmt(p.objectif)}</b> · reste <b>${fmt(reste)}</b> kcal`
       : `sur <b>${fmt(p.objectif)}</b> · <b>${fmt(-reste)}</b> kcal au-dessus`;
+    if (p.ajuste) $('bilan-sous').innerHTML += `<span class="ajuste">${p.sport ? `objectif ajusté : +${fmt(p.sport)} kcal d'activité` : 'jour sans activité saisie'}</span>`;
     $('jauge-kcal').style.width = Math.min(100, jour.kcal / p.objectif * 100) + '%';
     $('jauge-kcal').classList.toggle('depasse', reste < 0);
   } else {
@@ -167,6 +180,23 @@ function afficherAccueil() {
     </button>`;
   }).join('');
   if ($('micros-jour-bloc').open) afficherMicros($('micros-jour'), N.micros(etat.date));
+  afficherActivites();
+  afficherRecos();
+}
+
+function afficherRecos() {
+  const aujourdhui = dateIso(new Date());
+  const { assez, liste } = recommandations(aujourdhui, objectifsDe);
+  $('recos').hidden = !assez || etat.date !== aujourdhui;
+  if (!assez) return;
+  $('recos-nb').textContent = liste.length || '✓';
+  $('recos-nb').classList.toggle('ok', !liste.length);
+  $('recos-resume').textContent = liste.length ? liste[0].titre : 'Rien à signaler, tes derniers jours sont équilibrés';
+  $('recos-liste').innerHTML = liste.length ? liste.map(r => `<div class="reco niveau-${r.niveau}">
+      <b>${el(r.titre)}</b>${r.texte ? `<p>${el(r.texte)}</p>` : ''}
+      ${r.aliments?.length ? `<div class="reco-aliments${r.reduire ? ' reduire' : ''}"><small>${el(r.titreAliments)}</small>${r.aliments.map(a => `<span class="puce">${el(a)}</span>`).join('')}</div>` : ''}
+    </div>`).join('') + '<p class="couverture">Calculé sur tes derniers jours complets (au moins 2 repas saisis).</p>'
+    : '<p class="couverture">Calories, macros, fibres, sel et micronutriments sont dans les clous sur tes derniers jours complets.</p>';
 }
 
 function afficherMicros(zone, { lignes, nItems, nScannes }) {
@@ -194,11 +224,16 @@ function afficherMicros(zone, { lignes, nItems, nScannes }) {
 // ================= Recherche (repas et recettes) =================
 function badges(a) {
   return (a.source === 'recette' ? '<span class="badge recette">recette</span>' : '')
+    + (a.source === 'perso' ? '<span class="badge perso">perso</span>' : '')
     + (a.source === 'off' ? '<span class="badge off">scanné</span>' : '')
     + (N.deSaison(a.saison) ? '<span class="badge saison">de saison</span>' : '');
 }
 
 function brancherRecherche({ champ, tout, zone, masquer, exclure = () => 0, surChoix }) {
+  zone.addEventListener('click', e => {
+    const c = e.target.closest('[data-creer]');
+    if (c) ouvrirAlimentPerso({ nom: champ.value.trim(), ensuite: id => { champ.value = ''; lancer(); surChoix(id, true); } });
+  });
   let minuteur;
   const lancer = () => {
     const q = champ.value.trim();
@@ -209,10 +244,11 @@ function brancherRecherche({ champ, tout, zone, masquer, exclure = () => 0, surC
     zone.innerHTML = res.length ? res.map(a => `
       <button class="ligne" data-aliment="${a.id}">
         <span class="txt"><span class="nom">${el(a.nom_court || a.nom)}${badges(a)}</span>
-          <span class="sec">${el(a.source === 'off' ? (a.marque || 'Open Food Facts') : a.source === 'recette' ? 'Mes recettes' : (a.nom_court ? a.nom : a.famille || ''))}</span></span>
+          <span class="sec">${el(a.source === 'off' ? (a.marque || 'Open Food Facts') : a.source === 'recette' ? 'Mes recettes' : a.source === 'perso' ? (a.marque || 'Mes aliments') : (a.nom_court ? a.nom : a.famille || ''))}</span></span>
         <span class="droite">${fmt(a.kcal)}<small>kcal/100 g</small></span>
       </button>`).join('')
       : `<p class="vide-liste">Aucun résultat${tout.checked ? '' : ' dans le catalogue.<br>Coche « Toute la table Ciqual » pour chercher plus large'}.</p>`;
+    zone.innerHTML += `<button class="ligne creer" data-creer><span class="txt"><span class="nom">＋ Créer l'aliment « ${el(q)} »</span><span class="sec">Avec les valeurs de l'emballage ou de ta recette</span></span></button>`;
   };
   champ.addEventListener('input', () => { clearTimeout(minuteur); minuteur = setTimeout(lancer, 120); });
   tout.addEventListener('change', lancer);
@@ -230,7 +266,7 @@ function initRepas() {
   $('page-repas').querySelector('[data-fermer]').onclick = () => history.back();
   rechercheRepas = brancherRecherche({
     champ: $('recherche'), tout: $('tout-ciqual'), zone: $('resultats-recherche'), masquer: [$('repas-vue')],
-    surChoix: id => ouvrirFeuilleRepas({ alimentId: id }),
+    surChoix: (id, remplacer = false) => ouvrirFeuilleRepas({ alimentId: id, remplacer }),
   });
   $('recents').addEventListener('click', e => {
     const b = e.target.closest('[data-aliment]');
@@ -349,7 +385,7 @@ function initRecettes() {
   rechercheRecette = brancherRecherche({
     champ: $('rec-recherche'), tout: $('rec-tout'), zone: $('rec-resultats'), masquer: [$('recette-ingredients')],
     exclure: () => etat.recette?.id ?? 0,
-    surChoix: id => ouvrirFeuilleIngredient(id, null),
+    surChoix: (id, remplacer = false) => ouvrirFeuilleIngredient(id, null, remplacer),
   });
   $('rec-scan').onclick = () => ouvrirScan({ surProduit: a => ouvrirFeuilleIngredient(a.id, null, true) });
   $('recette-ingredients').addEventListener('click', e => {
@@ -520,8 +556,13 @@ function ouvrirFeuille({ alimentId, grammes = null, remplacer = false, bouton, o
   const portions = N.portions(alimentId);
   etat.feuille = { aliment: a, libelle: null, onValider, onSupprimer };
   $('feuille-nom').textContent = a.nom_court || a.nom;
-  $('feuille-info').textContent = `Pour 100 g : ${fmt(a.kcal)} kcal · P ${fmt(a.proteines, 1)} · G ${fmt(a.glucides, 1)} · L ${fmt(a.lipides, 1)}`
-    + (a.source === 'off' && a.marque ? ` · ${a.marque}` : '');
+  $('feuille-info').innerHTML = el(`Pour 100 g : ${fmt(a.kcal)} kcal · P ${fmt(a.proteines, 1)} · G ${fmt(a.glucides, 1)} · L ${fmt(a.lipides, 1)}`
+    + ((a.source === 'off' || a.source === 'perso') && a.marque ? ` · ${a.marque}` : ''))
+    + (a.source === 'perso' ? ' · <button class="lien petit" id="feuille-modifier-aliment">modifier</button>' : '');
+  if (a.source === 'perso') $('feuille-modifier-aliment').onclick = () => {
+    const rouvrir = { alimentId, grammes, bouton, onValider, onSupprimer };
+    ouvrirAlimentPerso({ id: a.id, remplacer: true, ensuite: () => ouvrirFeuille({ ...rouvrir, remplacer: true }) });
+  };
   const defaut = grammes ?? portions[0]?.grammes ?? 100;
   $('feuille-grammes').value = Math.round(defaut * 10) / 10;
   if (!grammes && portions[0]) etat.feuille.libelle = portions[0].libelle;
@@ -553,9 +594,188 @@ function fermerFeuille() {
 // ================= Bouton retour Android =================
 function retourArriere() {
   if (!$('scan').hidden) { $('scan').dispatchEvent(new Event('fermer')); return; }
+  if (!$('feuille-activite').hidden) { fermerFeuilleActivite(); return; }
   if (!$('feuille').hidden) { fermerFeuille(); return; }
+  if (!$('page-aliment').hidden) { fermerAlimentPerso(); return; }
   if (!$('page-recette').hidden) { fermerRecette(); return; }
   if (!$('page-repas').hidden) { fermerRepas(); return; }
+}
+
+// ================= Activités =================
+const ICO_ACT = {
+  course: '<svg viewBox="0 0 24 24"><circle cx="14.5" cy="4.5" r="2"/><path d="M8 21l3-6 3 2v5M6 12l3-4 4 1 3 4 3 1M11 15l-1-5"/></svg>',
+  natation: '<svg viewBox="0 0 24 24"><circle cx="16" cy="6" r="2"/><path d="M3 18c2 1.5 4 1.5 6 0s4-1.5 6 0 4 1.5 6 0M5 13l5-4 3 3 3-2"/></svg>',
+};
+
+function initActivites() {
+  $('btn-activite').onclick = () => ouvrirFeuilleActivite(null);
+  $('liste-activites').addEventListener('click', e => {
+    const l = e.target.closest('[data-activite]');
+    if (l) ouvrirFeuilleActivite(N.activites(etat.date).find(a => a.id === +l.dataset.activite));
+  });
+  $('act-type').addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    etat.activite.type = b.dataset.v;
+    majFeuilleActivite();
+  });
+  for (const id of ['act-duree', 'act-distance', 'act-kcal']) $(id).addEventListener('input', majEstimation);
+  $('act-annuler').onclick = () => history.back();
+  $('act-supprimer').onclick = () => { N.supprimerActivite(etat.activite.id); history.back(); afficherAccueil(); };
+  $('act-valider').onclick = () => {
+    const a = etat.activite;
+    const duree = parseFloat($('act-duree').value) || null;
+    let distance = parseFloat($('act-distance').value) || null;
+    if (distance && a.type === 'natation') distance /= 1000;   // saisie en mètres
+    const kcalSaisi = parseFloat($('act-kcal').value) || null;
+    const est = N.estimerActivite(a.type, duree, distance, etat.p.poids, etat.profil?.kcal_km);
+    const kcal = kcalSaisi ?? est?.kcal;
+    if (!kcal) { toast('Indique au moins une durée ou une distance'); return; }
+    N.enregistrerActivite({ id: a.id, date: etat.date, type: a.type, duree_min: duree, distance_km: distance, kcal, kcal_saisi: kcalSaisi ? 1 : 0 });
+    history.back();
+    afficherAccueil();
+    if (!a.id) celebrer('sport');
+  };
+}
+
+function afficherActivites() {
+  const liste = N.activites(etat.date);
+  const total = liste.reduce((s, a) => s + a.kcal, 0);
+  $('activites-total').textContent = liste.length ? `${fmt(total)} kcal` : '';
+  $('liste-activites').innerHTML = liste.map(a => {
+    const dist = a.distance_km ? (a.type === 'natation' ? `${fmt(a.distance_km * 1000)} m` : `${fmt(a.distance_km, 1)} km`) : null;
+    return `<button class="ligne ajoute activite" data-activite="${a.id}">
+      <span class="ico-act">${ICO_ACT[a.type]}</span>
+      <span class="txt"><span class="nom">${a.type === 'course' ? 'Course' : 'Natation'}</span>
+        <span class="sec">${[dist, a.duree_min ? `${fmt(a.duree_min)} min` : null].filter(Boolean).join(' · ')}${a.kcal_saisi ? '' : ' · estimé'}</span></span>
+      <span class="droite">${fmt(a.kcal)}<small>kcal</small></span>
+    </button>`;
+  }).join('');
+}
+
+function ouvrirFeuilleActivite(a) {
+  etat.activite = a ? { ...a } : { id: null, type: 'course' };
+  $('act-titre').textContent = a ? "Modifier l'activité" : 'Nouvelle activité';
+  $('act-duree').value = a?.duree_min ?? '';
+  $('act-distance').value = a?.distance_km ? (a.type === 'natation' ? Math.round(a.distance_km * 1000) : a.distance_km) : '';
+  $('act-kcal').value = a?.kcal_saisi ? a.kcal : '';
+  $('act-valider').textContent = a ? 'Enregistrer' : 'Ajouter';
+  $('act-supprimer').hidden = !a;
+  $('act-annuler').hidden = !!a;
+  $('voile').hidden = false;
+  $('feuille-activite').hidden = false;
+  history.pushState({ vue: 'activite' }, '');
+  majFeuilleActivite();
+}
+
+function majFeuilleActivite() {
+  const t = etat.activite.type;
+  [...$('act-type').children].forEach(b => b.classList.toggle('actif', b.dataset.v === t));
+  $('act-unite').textContent = t === 'natation' ? 'm' : 'km';
+  $('act-distance').step = t === 'natation' ? '25' : '0.1';
+  majEstimation();
+}
+
+function majEstimation() {
+  const t = etat.activite.type;
+  const duree = parseFloat($('act-duree').value) || null;
+  let distance = parseFloat($('act-distance').value) || null;
+  if (distance && t === 'natation') distance /= 1000;
+  const est = N.estimerActivite(t, duree, distance, etat.p.poids, etat.profil?.kcal_km);
+  $('act-kcal').placeholder = est ? `≈ ${est.kcal}` : '';
+  $('act-estimation').textContent = parseFloat($('act-kcal').value) > 0
+    ? 'Calories de ta montre : elles serviront aussi à affiner les prochaines estimations.'
+    : est ? `Sans calories saisies : ≈ ${fmt(est.kcal)} kcal. ${est.base}.` : 'Renseigne une durée ou une distance.';
+}
+
+function fermerFeuilleActivite() {
+  $('voile').hidden = true;
+  $('feuille-activite').hidden = true;
+  etat.activite = null;
+}
+
+// ================= Aliment perso =================
+let suiteAliment = null;
+
+function initAlimentPerso() {
+  $('page-aliment').querySelector('[data-fermer]').onclick = () => history.back();
+  const f = $('form-aliment');
+  const aideKcal = () => {
+    const v = c => parseFloat(f[c].value) || 0;
+    const calc = Math.round(v('proteines') * 4 + v('glucides') * 4 + v('lipides') * 9);
+    f.kcal.placeholder = calc ? `≈ ${calc}` : '';
+    $('alim-kcal-aide').textContent = calc && !f.kcal.value ? `Laissé vide, l'énergie sera calculée depuis les macros (${calc} kcal).` : '';
+  };
+  for (const c of ['proteines', 'glucides', 'lipides', 'kcal']) f[c].addEventListener('input', aideKcal);
+  f.addEventListener('submit', e => e.preventDefault());
+  $('alim-enregistrer').onclick = () => {
+    const nb = c => { const v = parseFloat(String(f[c].value).replace(',', '.')); return isNaN(v) ? null : v; };
+    const donnees = { id: f.dataset.id ? +f.dataset.id : null, nom: f.nom.value.trim(), marque: f.marque.value.trim() || null,
+      kcal: nb('kcal'), proteines: nb('proteines'), glucides: nb('glucides'), sucres: nb('sucres'), lipides: nb('lipides'),
+      ags: nb('ags'), fibres: nb('fibres'), sel: nb('sel'), portion_lib: f.portion_lib.value.trim(), portion_g: nb('portion_g'), plaisir: f.plaisir.checked };
+    if (!donnees.nom) { toast("Donne un nom à l'aliment"); f.nom.focus(); return; }
+    if (donnees.kcal == null) {
+      if (donnees.proteines == null && donnees.glucides == null && donnees.lipides == null) { toast('Indique au moins les calories ou les macros'); return; }
+      donnees.kcal = Math.round((donnees.proteines || 0) * 4 + (donnees.glucides || 0) * 4 + (donnees.lipides || 0) * 9);
+    }
+    const id = N.enregistrerAlimentPerso(donnees);
+    toast(`« ${donnees.nom} » enregistré`);
+    const suite = suiteAliment;
+    $('page-aliment').hidden = true;
+    suiteAliment = null;
+    if (suite) suite(id);          // la suite remplace l'entrée d'historique de la page
+    else history.back();
+  };
+  $('alim-supprimer').onclick = () => {
+    if (!confirm(`Supprimer « ${f.nom.value} » ?`)) return;
+    N.supprimerAlimentPerso(+f.dataset.id);
+    suiteAliment = null;
+    history.back();
+    if (etat.repas) afficherRepas();
+  };
+}
+
+function ouvrirAlimentPerso({ id = null, nom = '', remplacer = false, ensuite = null }) {
+  const f = $('form-aliment');
+  f.reset();
+  const a = id ? N.aliment(id) : null;
+  f.dataset.id = id ?? '';
+  f.nom.value = a?.nom ?? nom;
+  if (a) {
+    for (const c of ['marque', 'kcal', 'proteines', 'glucides', 'sucres', 'lipides', 'ags', 'fibres', 'sel']) f[c].value = a[c] ?? '';
+    const p = N.portions(id)[0];
+    if (p) { f.portion_lib.value = p.libelle; f.portion_g.value = p.grammes; }
+    f.plaisir.checked = !!a.plaisir;
+  }
+  $('alim-titre').textContent = a ? "Modifier l'aliment" : 'Nouvel aliment';
+  $('alim-supprimer').hidden = !a;
+  $('alim-kcal-aide').textContent = '';
+  suiteAliment = ensuite;
+  $('voile').hidden = true;
+  $('feuille').hidden = true;
+  $('page-aliment').hidden = false;
+  if (remplacer) history.replaceState({ vue: 'aliment' }, '');
+  else history.pushState({ vue: 'aliment' }, '');
+}
+
+function fermerAlimentPerso() {
+  $('page-aliment').hidden = true;
+  suiteAliment = null;
+  if (etat.repas) afficherRepas();
+}
+
+// ================= Pesée rapide (onglet Évolution) =================
+function initPesee() {
+  $('form-pesee').addEventListener('submit', e => {
+    e.preventDefault();
+    const v = parseFloat($('pesee').value.replace(',', '.'));
+    if (!(v > 20 && v < 400)) { toast('Poids invalide'); return; }
+    enregistrerProfil('poids', String(v));
+    $('pesee').value = '';
+    rafraichirProfil();
+    afficherStats();
+    toast('Poids du jour enregistré');
+  });
 }
 
 // ================= Export / import =================

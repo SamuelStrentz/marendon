@@ -240,3 +240,81 @@ export function supprimerRecette(id) {
     executer(`DELETE FROM ${t} = ?`, [id]);
   }
 }
+
+// ---------- Activités ----------
+export function activites(date) {
+  return tous('SELECT * FROM activite WHERE date = ? ORDER BY id', [date]);
+}
+export function kcalActivites(date) {
+  return un('SELECT COALESCE(SUM(kcal), 0) AS k FROM activite WHERE date = ?', [date]).k;
+}
+// Dès qu'une activité a été saisie dans les 14 jours précédents, on bascule en « vraies séances »
+export function modeReel(date) {
+  const d = new Date(date + 'T12:00:00'); d.setDate(d.getDate() - 14);
+  return un('SELECT COUNT(*) AS n FROM activite WHERE date BETWEEN ? AND ?', [dateIso(d), date]).n > 0;
+}
+export function enregistrerActivite(a) {
+  if (a.id) executer('UPDATE activite SET type = ?, duree_min = ?, distance_km = ?, kcal = ?, kcal_saisi = ? WHERE id = ?',
+    [a.type, a.duree_min, a.distance_km, a.kcal, a.kcal_saisi, a.id]);
+  else executer('INSERT INTO activite(date, type, duree_min, distance_km, kcal, kcal_saisi, ajout) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    [a.date, a.type, a.duree_min, a.distance_km, a.kcal, a.kcal_saisi, new Date().toISOString()]);
+}
+export function supprimerActivite(id) {
+  executer('DELETE FROM activite WHERE id = ?', [id]);
+}
+
+// Estimation : d'abord tes séances passées avec les calories de la montre, sinon la théorie
+const MET = { course: 9.8, natation: 7 };          // Compendium des activités physiques
+const ALLURE = { course: 10, natation: 2.5 };      // km/h par défaut si une seule donnée est connue
+export function estimerActivite(type, duree, distance, poids, kcalKmProfil) {
+  const hist = un(`SELECT COUNT(*) AS n, SUM(kcal) AS k, SUM(distance_km) AS km, SUM(duree_min) AS min,
+      SUM(CASE WHEN distance_km > 0 THEN kcal END) AS k_km, SUM(CASE WHEN duree_min > 0 THEN kcal END) AS k_min
+    FROM (SELECT * FROM activite WHERE type = ? AND kcal_saisi = 1 ORDER BY date DESC LIMIT 10)`, [type]);
+  const allure = hist.km > 0 && hist.min > 0 ? hist.km / (hist.min / 60) : ALLURE[type];
+  if (!(duree > 0) && distance > 0) duree = distance / allure * 60;
+  if (!(distance > 0) && duree > 0) distance = duree / 60 * allure;
+  if (!(duree > 0)) return null;
+  if (hist.n && type === 'course' && hist.km > 0 && distance > 0) {
+    const kKm = hist.k_km / hist.km;
+    return { kcal: Math.round(distance * kKm), base: `Basé sur tes ${hist.n} dernière${hist.n > 1 ? 's' : ''} course${hist.n > 1 ? 's' : ''} (${Math.round(kKm)} kcal/km)` };
+  }
+  if (hist.n && hist.min > 0) {
+    const kMin = hist.k_min / hist.min;
+    return { kcal: Math.round(duree * kMin), base: `Basé sur tes ${hist.n} dernière${hist.n > 1 ? 's' : ''} séance${hist.n > 1 ? 's' : ''} (${(Math.round(kMin * 10) / 10).toString().replace('.', ',')} kcal/min)` };
+  }
+  if (type === 'course' && distance > 0 && kcalKmProfil > 0) {
+    return { kcal: Math.round(distance * kcalKmProfil), base: `Estimation théorique (${Math.round(kcalKmProfil)} kcal/km selon ton profil)` };
+  }
+  if (!(poids > 0)) return null;
+  return { kcal: Math.round(MET[type] * poids * duree / 60), base: `Estimation théorique (${type === 'course' ? 'course' : 'nage'} à allure modérée)` };
+}
+
+// ---------- Aliments perso ----------
+const CHAMPS_PERSO = ['kcal', 'proteines', 'glucides', 'sucres', 'lipides', 'ags', 'fibres', 'sel'];
+export function enregistrerAlimentPerso(f) {
+  const vals = CHAMPS_PERSO.map(c => f[c] ?? null);
+  let id = f.id;
+  const recherche = normaliser(`${f.nom} ${f.marque ?? ''}`);
+  if (id) {
+    executer(`UPDATE aliment SET nom = ?, nom_court = ?, nom_recherche = ?, marque = ?, plaisir = ?, date_maj = ?, ${CHAMPS_PERSO.map(c => `${c} = ?`).join(', ')} WHERE id = ?`,
+      [f.nom, f.nom, recherche, f.marque, f.plaisir ? 1 : 0, dateIso(new Date()), ...vals, id]);
+  } else {
+    executer(`INSERT INTO aliment(nom, nom_court, nom_recherche, source, marque, famille, visible, plaisir, date_maj, alcool, ${CHAMPS_PERSO.join(',')})
+      VALUES (?, ?, ?, 'perso', ?, 'Mes aliments', 1, ?, ?, 0, ${CHAMPS_PERSO.map(() => '?').join(',')})`,
+      [f.nom, f.nom, recherche, f.marque, f.plaisir ? 1 : 0, dateIso(new Date()), ...vals]);
+    id = dernierId();
+  }
+  executer('DELETE FROM aliment_nutriment WHERE aliment_id = ?', [id]);
+  CHAMPS_PERSO.forEach(c => {
+    if (f[c] != null) executer('INSERT INTO aliment_nutriment(aliment_id, nutriment_id, valeur) SELECT ?, id, ? FROM nutriment WHERE code = ?', [id, f[c], c]);
+  });
+  executer('DELETE FROM portion WHERE aliment_id = ?', [id]);
+  if (f.portion_g > 0) executer('INSERT INTO portion(aliment_id, libelle, grammes, ordre) VALUES (?, ?, ?, 0)', [id, f.portion_lib || '1 portion', f.portion_g]);
+  return id;
+}
+export function supprimerAlimentPerso(id) {
+  const utilise = un('SELECT (SELECT COUNT(*) FROM journal WHERE aliment_id = ?) + (SELECT COUNT(*) FROM recette_ingredient WHERE aliment_id = ?) AS n', [id, id]).n;
+  if (utilise) { executer('UPDATE aliment SET visible = 0 WHERE id = ?', [id]); return; }
+  for (const t of ['portion', 'aliment_nutriment']) executer(`DELETE FROM ${t} WHERE aliment_id = ?`, [id]);
+  executer('DELETE FROM aliment WHERE id = ?', [id]);
+}

@@ -1,6 +1,6 @@
 // Base SQLite (sql.js) gardée en mémoire et sauvegardée dans IndexedDB après chaque modification.
 const IDB_NOM = 'marendon';
-const VERSION_BASE = 2;   // à augmenter quand data/base.db change
+const VERSION_BASE = 3;   // à augmenter quand data/base.db change
 const IDB_STORE = 'fichiers';
 const CLE_DB = 'base';
 

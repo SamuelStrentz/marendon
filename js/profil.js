@@ -1,8 +1,13 @@
 // Profil métabolique : même logique que le tableur (Mifflin-St Jeor, NEAT par les pas, EAT, EPOC 10 %, TEF 10 %).
-import { tous, executer } from './db.js';
-import { fmt, el } from './util.js';
+import { tous, un, executer } from './db.js';
+import { fmt, el, dateIso } from './util.js';
 
-const NUM = ['taille', 'poids', 'pas', 'kcal_pas', 'course_km', 'kcal_km', 'sport_kcal', 'cou', 'tour_taille', 'hanches', 'poids_cible', 'rythme', 'prot_kg', 'lip_kg'];
+export const MESURES = [
+  ['poids', 'Poids', 'kg'], ['cou', 'Cou', 'cm'], ['epaules', 'Épaules', 'cm'], ['poitrine', 'Poitrine', 'cm'],
+  ['tour_taille', 'Taille', 'cm'], ['bourrelet', 'Bourrelet', 'cm'], ['hanches', 'Bassin', 'cm'], ['cuisse', 'Cuisse', 'cm'],
+];
+const CLES_MESURES = MESURES.map(m => m[0]);
+const NUM = ['taille', 'pas', 'kcal_pas', 'course_km', 'kcal_km', 'sport_kcal', 'poids_cible', 'rythme', 'prot_kg', 'lip_kg', ...CLES_MESURES];
 
 export function lireProfil() {
   const p = {};
@@ -15,6 +20,33 @@ export function lireProfil() {
 
 export function enregistrer(cle, valeur) {
   executer('INSERT INTO profil(cle, valeur) VALUES (?, ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur', [cle, valeur ?? '']);
+  if (CLES_MESURES.includes(cle)) {
+    // Historique : une valeur par jour et par mesure
+    const jour = dateIso(new Date());
+    const v = parseFloat(String(valeur).replace(',', '.'));
+    if (v > 0) executer('INSERT INTO mesure(date, cle, valeur) VALUES (?, ?, ?) ON CONFLICT(date, cle) DO UPDATE SET valeur = excluded.valeur', [jour, cle, v]);
+    else executer('DELETE FROM mesure WHERE date = ? AND cle = ?', [jour, cle]);
+  }
+}
+
+// Première ouverture après la mise à jour : on amorce l'historique avec les valeurs déjà saisies
+function amorcerHistorique() {
+  if (un('SELECT COUNT(*) AS n FROM mesure').n) return;
+  const jour = dateIso(new Date());
+  for (const { cle, valeur } of tous('SELECT cle, valeur FROM profil')) {
+    const v = parseFloat(valeur);
+    if (CLES_MESURES.includes(cle) && v > 0) executer('INSERT OR IGNORE INTO mesure(date, cle, valeur) VALUES (?, ?, ?)', [jour, cle, v]);
+  }
+}
+
+// Objectif d'un jour donné : si tu saisis tes activités, elles remplacent la moyenne « sport » du profil
+export function objectifDuJour(res, p, kcalActivites, modeReel) {
+  if (!res?.objectif) return null;
+  if (!modeReel) return { objectif: res.objectif, prot: res.prot, lip: res.lip, gluc: res.gluc, ajuste: false };
+  let depense = res.bmr + res.neat + kcalActivites * 1.1;     // + EPOC 10 %
+  if (p.avec_tef) depense *= 1.1;
+  const objectif = Math.round(depense - res.deficit);
+  return { objectif, prot: res.prot, lip: res.lip, gluc: Math.max(0, Math.round((objectif - res.prot * 4 - res.lip * 9) / 4)), ajuste: true, sport: Math.round(kcalActivites) };
 }
 
 export function age(naissance, ref = new Date()) {
@@ -111,6 +143,7 @@ let auChangement = () => {};
 
 export function initProfil(onChange) {
   auChangement = onChange;
+  amorcerHistorique();
   const form = document.getElementById('form-profil');
   const p = lireProfil();
 
@@ -146,7 +179,6 @@ function marquer(seg, v) {
 function rafraichir() {
   const p = lireProfil();
   const res = calculer(p);
-  document.getElementById('champ-hanches').hidden = p.sexe !== 'F';
   // Estimations affichées en grisé quand le champ est vide
   const form = document.getElementById('form-profil');
   form.kcal_pas.placeholder = res.kcal_pas ? fmt(res.kcal_pas, 3) : '';
@@ -155,7 +187,8 @@ function rafraichir() {
   katch.disabled = !res.bmr_katch;
   if (!res.bmr_katch && p.bmr_ref === 'katch') marquer(katch.parentNode, 'mifflin');
   afficherResultats(p, res);
-  auChangement(res);
+  afficherResumes(p, res);
+  auChangement(res, p);
 }
 
 function tuile(sigle, valeur, unite, def, large = false) {
@@ -165,10 +198,9 @@ function tuile(sigle, valeur, unite, def, large = false) {
 function afficherResultats(p, res) {
   const zone = document.getElementById('resultats');
   if (!res.complet) {
-    zone.innerHTML = `<h2>Profil métabolique</h2><p class="vide">Renseigne ta date de naissance, ton sexe, ta taille et ton poids pour lancer le calcul.</p>`;
+    zone.innerHTML = `<p class="vide">Renseigne ta date de naissance, ton sexe, ta taille et ton poids pour lancer le calcul.</p>`;
     return;
   }
-  const prenom = p.prenom ? ` — ${el(p.prenom)}` : '';
   let obj = `<div class="objectif">
     <div class="grand">${fmt(res.objectif)} <small>kcal / jour</small></div>
     <p>${res.deficit > 0 ? `Dépense ${fmt(res.depense_ref)} kcal − déficit ${fmt(res.deficit)} kcal` : 'Maintien du poids'}</p>
@@ -181,8 +213,7 @@ function afficherResultats(p, res) {
   </div>`;
   if (res.objectif < res.bmr) obj += `<p class="note">L'objectif passe sous ton métabolisme de base (${fmt(res.bmr)} kcal). Un rythme plus doux est plus facile à tenir.</p>`;
 
-  zone.innerHTML = `<h2>Profil métabolique${prenom}</h2>
-    ${obj}
+  zone.innerHTML = `    ${obj}
     <div class="tuiles">
       ${tuile('IMC', fmt(res.imc, 1), '', niveauImc(res.imc))}
       ${tuile('ÂGE', res.age, 'ans', '')}
@@ -199,4 +230,23 @@ function afficherResultats(p, res) {
       ${res.bmr_katch ? tuile('BMR KATCH', fmt(res.bmr_katch), 'kcal', 'Selon la masse maigre') : ''}
       ${tuile('EAU', fmt(res.eau, 1), 'L / jour', 'Apport total conseillé (EFSA)', res.mg == null)}
     </div>`;
+}
+
+export function rafraichirProfil() {
+  const form = document.getElementById('form-profil');
+  const p = lireProfil();
+  for (const input of form.querySelectorAll('input[name]')) {
+    if (input.type !== 'checkbox' && document.activeElement !== input) input.value = p[input.name] ?? '';
+  }
+  rafraichir();
+}
+
+function afficherResumes(p, res) {
+  const t = (id, txt) => { document.getElementById(id).textContent = txt; };
+  t('resume-identite', [p.prenom, res.age != null ? `${res.age} ans` : null, p.poids ? `${fmt(p.poids, 1)} kg` : null].filter(Boolean).join(' · ') || 'À compléter');
+  t('resume-activite', [p.pas ? `${fmt(p.pas)} pas` : null, p.course_km ? `${fmt(p.course_km)} km/sem` : null].filter(Boolean).join(' · ') || '—');
+  const nbMes = MESURES.slice(1).filter(([c]) => p[c] > 0).length;
+  t('resume-mensurations', res.mg != null ? `${fmt(res.mg, 1)} % de masse grasse` : nbMes ? `${nbMes} mesure${nbMes > 1 ? 's' : ''}` : 'Optionnel');
+  t('resume-objectif', p.poids_cible ? `${fmt(p.poids_cible, 1)} kg · ${p.rythme > 0 ? `−${fmt(p.rythme, 2)} kg/sem` : 'maintien'}` : (p.rythme > 0 ? `−${fmt(p.rythme, 2)} kg/sem` : 'Maintien'));
+  t('resume-resultats', res.objectif ? `${fmt(res.objectif)} kcal / jour` : 'À compléter');
 }

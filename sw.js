@@ -1,14 +1,18 @@
 // Cache hors ligne de l'application (la base de l'utilisateur vit dans IndexedDB, pas ici).
-const VERSION = 'marendon-lot2';
+const VERSION = 'marendon-lot3';
 const FICHIERS = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',
-  'js/app.js', 'js/anim.js', 'js/db.js', 'js/nutrition.js', 'js/profil.js', 'js/scan.js', 'js/util.js',
+  'js/app.js', 'js/anim.js', 'js/db.js', 'js/nutrition.js', 'js/profil.js', 'js/reco.js', 'js/scan.js', 'js/stats.js', 'js/util.js',
   'lib/sql-wasm.js', 'lib/sql-wasm.wasm', 'data/base.db',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
 ];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(FICHIERS)).then(() => self.skipWaiting()));
+  // cache: 'reload' : on ignore le cache HTTP du navigateur (GitHub Pages garde les fichiers 10 min),
+  // sinon une nouvelle version pourrait enregistrer d'anciens fichiers.
+  e.waitUntil(caches.open(VERSION)
+    .then(c => c.addAll(FICHIERS.map(f => new Request(f, { cache: 'reload' }))))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {

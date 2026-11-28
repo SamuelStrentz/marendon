@@ -300,3 +300,94 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .sous-cat { margin: 10px 0 6px; font-size: 14px; color: var(--encre); font-weight: 650; }
 #recette-supprimer[hidden] { display: grid !important; visibility: hidden; }
 .fete-scene::before { content: ""; position: absolute; inset: -40px; border-radius: 50%; background: radial-gradient(circle, rgba(251, 247, 241, .95) 35%, rgba(251, 247, 241, 0) 70%); }
+
+/* ---------- Lot 3 ---------- */
+.ecrans { width: 400%; }
+.ecran { width: 25%; }
+.medaille { transform-box: fill-box; transform-origin: 50% 0; animation: medaille .9s cubic-bezier(.3,1.5,.5,1) both; }
+@keyframes medaille { 0% { transform: translateY(-60px) rotate(-30deg); opacity: 0; } 40% { opacity: 1; } 70% { transform: rotate(12deg); } 100% { transform: rotate(0); } }
+
+/* Recommandations */
+.recos { background: var(--carte); border-radius: var(--rayon); box-shadow: var(--ombre); margin-bottom: 10px; overflow: hidden; border-left: 4px solid var(--gluc); }
+.recos summary { list-style: none; display: flex; align-items: center; gap: 10px; padding: 11px 14px; }
+.recos summary::-webkit-details-marker { display: none; }
+.recos-ico { width: 30px; height: 30px; border-radius: 50%; background: #FBF0DA; color: #B9801F; display: grid; place-items: center; flex: none; }
+.recos-txt { flex: 1; min-width: 0; }
+.recos-txt b { display: block; font-size: 15px; }
+.recos-txt small { display: block; color: var(--doux); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recos[open] .recos-txt small { white-space: normal; }
+.recos-nb { min-width: 24px; height: 24px; padding: 0 7px; border-radius: 12px; background: var(--gluc); color: #fff; font-size: 13px; font-weight: 700; display: grid; place-items: center; }
+.recos-nb.ok { background: var(--vert); }
+#recos-liste { padding: 0 14px 10px; }
+.reco { padding: 10px 0; border-top: 1px solid var(--ligne); font-size: 14px; }
+.reco b { display: block; }
+.reco p { margin: 3px 0 0; color: var(--doux); }
+.reco.niveau-2 b { color: #A8462D; }
+.reco-aliments { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.reco-aliments small { color: var(--doux); margin-right: 2px; }
+.reco-aliments .puce { padding: 5px 10px; font-size: 13px; background: var(--vert-clair); color: var(--vert); box-shadow: none; }
+
+/* Objectif ajusté */
+.ajuste { display: block; font-size: 12.5px; color: var(--vert); margin-top: 2px; }
+
+/* Activités */
+.activites { margin-top: 14px; padding-top: 4px; }
+.activites-tete { display: flex; justify-content: space-between; align-items: baseline; }
+.activites-tete h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .07em; color: var(--terre); padding: 12px 0 8px; margin: 0; }
+.activites-tete span { font-weight: 700; color: var(--vert); }
+.activites .btn-large { margin: 8px 0 0; }
+.ico-act { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: #fff; color: var(--vert); flex: none; }
+.ico-act svg { width: 22px; height: 22px; }
+#feuille-activite .segment { margin: 6px 0 4px; }
+#feuille-activite .champ { min-height: 52px; }
+.badge.perso { background: #EFE7F5; color: #6B4C8A; }
+.ligne.creer { background: none; box-shadow: none; border: 1.5px dashed #D9CBBE; }
+.ligne.creer .nom { color: var(--terre); }
+.lien.petit { font-size: 13px; padding: 0; text-decoration: underline; }
+
+/* Profil repliable */
+.pliable { padding: 0 16px; }
+.pliable > summary { list-style: none; display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 54px; cursor: pointer; }
+.pliable > summary::-webkit-details-marker { display: none; }
+.pliable > summary::after { content: "›"; font-size: 22px; color: var(--doux); transform: rotate(90deg); transition: transform .2s; flex: none; }
+.pliable[open] > summary::after { transform: rotate(-90deg); }
+.pli-titre { font-size: 13px; text-transform: uppercase; letter-spacing: .07em; color: var(--terre); font-weight: 700; }
+.pli-resume { flex: 1; text-align: right; font-size: 14px; color: var(--doux); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pliable[open] { padding-bottom: 14px; }
+.pliable .champ:first-of-type { border-top: 1px solid var(--ligne); }
+#resultats .objectif { margin-top: 0; }
+
+/* Évolution */
+.stat h2 { float: none; display: block; padding: 12px 0 8px; }
+.stat-chiffres { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 8px; margin-bottom: 8px; }
+.stat-chiffres div { background: var(--fond); border-radius: 12px; padding: 8px 10px; }
+.stat-chiffres span { display: block; font-size: 12px; color: var(--doux); }
+.stat-chiffres b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
+.stat-chiffres small { font-size: 11.5px; color: var(--doux); }
+.graphe { margin: 6px 0 4px; min-height: 40px; }
+.graphe-boite { position: relative; touch-action: pan-y; }
+.graphe-boite svg { display: block; fill: initial; stroke: none; overflow: visible; }
+.graphe-boite .point-g.actif { r: 6; }
+.graphe-boite .barre-g.actif { opacity: .8; }
+.bulle { position: absolute; top: -6px; transform: translate(-50%, -100%); background: var(--encre); color: #fff; font-size: 12.5px; padding: 5px 9px; border-radius: 8px; white-space: nowrap; pointer-events: none; text-align: center; }
+.bulle b { display: block; font-size: 14px; }
+.pesee { display: flex; gap: 10px; align-items: center; margin-top: 10px; }
+.pesee .saisie { flex: 1; background: var(--fond); border-radius: 12px; padding: 4px 12px; }
+.pesee .saisie input { width: 100%; text-align: left; }
+.pesee .btn { flex: none; }
+.puces-choix { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.puces-choix .puce { box-shadow: inset 0 0 0 1px var(--ligne); }
+.puces-choix .puce.choisie { background: var(--terre); color: #fff; box-shadow: none; }
+.stat .segment { margin-bottom: 8px; }
+.remplissage { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; font-size: 14px; padding: 5px 0; }
+.remplissage .barre { grid-column: 1 / -1; position: relative; height: 6px; border-radius: 3px; background: var(--ligne); overflow: visible; }
+.remplissage .barre i { display: block; height: 100%; border-radius: 3px; background: var(--terre); }
+.remplissage.p .barre i { background: var(--prot); } .remplissage.g .barre i { background: var(--gluc); }
+.remplissage.l .barre i { background: var(--lip); } .remplissage.f .barre i { background: var(--vert); }
+.remplissage .barre em { position: absolute; top: -3px; width: 2px; height: 12px; background: var(--encre); }
+.remplissage small { grid-column: 1 / -1; font-size: 12px; color: var(--doux); }
+.remplissage .val { font-variant-numeric: tabular-nums; color: var(--doux); }
+.graphe-boite svg { width: 100%; height: 170px; }
+.activites-tete h2 { float: none; width: auto; }
+.activites-tete span { white-space: nowrap; }
+.reco-aliments.reduire .puce { background: var(--fond); color: var(--encre); box-shadow: inset 0 0 0 1px var(--ligne); }

@@ -59,6 +59,10 @@
 
       <!-- ===== Accueil ===== -->
       <section class="ecran" id="ecran-accueil" aria-label="Accueil">
+        <details class="recos" id="recos" hidden>
+          <summary><span class="recos-ico">✦</span><span class="recos-txt"><b>Recommandations</b><small id="recos-resume"></small></span><span class="recos-nb" id="recos-nb"></span></summary>
+          <div id="recos-liste"></div>
+        </details>
         <header class="jour">
           <button class="btn-icone" id="jour-prec" aria-label="Jour précédent"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
           <button class="jour-libelle" id="jour-libelle">Aujourd'hui</button>
@@ -78,15 +82,29 @@
           <summary>Micronutriments de la journée</summary>
           <div id="micros-jour"></div>
         </details>
+
+        <div class="carte activites">
+          <div class="activites-tete">
+            <h2>Activités</h2>
+            <span id="activites-total"></span>
+          </div>
+          <div id="liste-activites" class="liste"></div>
+          <button class="btn btn-clair btn-large" id="btn-activite"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg> Ajouter une activité</button>
+        </div>
       </section>
 
-      <!-- ===== Profil (écran de droite) ===== -->
+      <!-- ===== Profil ===== -->
       <section class="ecran" id="ecran-profil" aria-label="Profil">
         <h1 class="titre-ecran">Profil</h1>
 
+        <details class="carte pliable" id="bloc-resultats">
+          <summary><span class="pli-titre">Profil métabolique</span><span class="pli-resume" id="resume-resultats"></span></summary>
+          <div id="resultats"></div>
+        </details>
+
         <form id="form-profil" autocomplete="off">
-          <fieldset class="carte">
-            <legend>Identité</legend>
+          <details class="carte pliable">
+            <summary><span class="pli-titre">Identité</span><span class="pli-resume" id="resume-identite"></span></summary>
             <label class="champ"><span>Prénom</span><input name="prenom" type="text"></label>
             <label class="champ"><span>Date de naissance</span><input name="naissance" type="date"></label>
             <div class="champ"><span>Sexe</span>
@@ -96,28 +114,33 @@
             </div>
             <label class="champ"><span>Taille</span><span class="saisie"><input name="taille" type="number" inputmode="decimal" step="1"><em>cm</em></span></label>
             <label class="champ"><span>Poids</span><span class="saisie"><input name="poids" type="number" inputmode="decimal" step="0.1"><em>kg</em></span></label>
-          </fieldset>
+            <p class="aide">Chaque nouveau poids est gardé dans l'historique (onglet Évolution).</p>
+          </details>
 
-          <fieldset class="carte">
-            <legend>Activité</legend>
+          <details class="carte pliable">
+            <summary><span class="pli-titre">Activité habituelle</span><span class="pli-resume" id="resume-activite"></span></summary>
             <label class="champ"><span>Pas par jour</span><span class="saisie"><input name="pas" type="number" inputmode="numeric" step="100"><em>pas</em></span></label>
             <label class="champ"><span>Calories par pas</span><span class="saisie"><input name="kcal_pas" type="number" inputmode="decimal" step="0.001"><em>kcal</em></span></label>
             <label class="champ"><span>Course par semaine</span><span class="saisie"><input name="course_km" type="number" inputmode="decimal" step="1"><em>km</em></span></label>
             <label class="champ"><span>Calories par km couru</span><span class="saisie"><input name="kcal_km" type="number" inputmode="decimal" step="1"><em>kcal</em></span></label>
             <label class="champ"><span>Autres sports par semaine</span><span class="saisie"><input name="sport_kcal" type="number" inputmode="numeric" step="50"><em>kcal</em></span></label>
-            <p class="aide">Laisse « calories par pas » et « par km » vides pour une estimation selon ton poids.</p>
-          </fieldset>
+            <p class="aide">Ces moyennes servent tant que tu ne saisis pas tes activités. Dès que tu en as ajouté dans les 14 derniers jours, l'objectif suit tes vraies séances.</p>
+          </details>
 
-          <fieldset class="carte">
-            <legend>Mensurations <small>(optionnel)</small></legend>
-            <label class="champ"><span>Tour de cou</span><span class="saisie"><input name="cou" type="number" inputmode="decimal" step="0.5"><em>cm</em></span></label>
-            <label class="champ"><span>Tour de taille <small>(nombril)</small></span><span class="saisie"><input name="tour_taille" type="number" inputmode="decimal" step="0.5"><em>cm</em></span></label>
-            <label class="champ" id="champ-hanches"><span>Tour de hanches</span><span class="saisie"><input name="hanches" type="number" inputmode="decimal" step="0.5"><em>cm</em></span></label>
-            <p class="aide">Permet d'estimer ta masse grasse (méthode US Navy) et ton métabolisme selon ta masse maigre.</p>
-          </fieldset>
+          <details class="carte pliable">
+            <summary><span class="pli-titre">Mensurations</span><span class="pli-resume" id="resume-mensurations"></span></summary>
+            <label class="champ"><span>Cou</span><span class="saisie"><input name="cou" type="number" inputmode="decimal" step="0.5"><em>cm</em></span></label>
+            <label class="champ"><span>Épaules</span><span class="saisie"><input name="epaules" type="number" inputmode="decimal" step="0.5"><em>cm</em></span></label>
+            <label class="champ"><span>Poitrine</span><span class="saisie"><input name="poitrine" type="number" inputmode="decimal" step="0.5"><em>cm</em></span></label>
+            <label class="champ"><span>Taille <small>(au nombril)</small></span><span class="saisie"><input name="tour_taille" type="number" inputmode="decimal" step="0.5"><em>cm</em></span></label>
+            <label class="champ"><span>Bourrelet <small>(au plus large)</small></span><span class="saisie"><input name="bourrelet" type="number" inputmode="decimal" step="0.5"><em>cm</em></span></label>
+            <label class="champ"><span>Bassin</span><span class="saisie"><input name="hanches" type="number" inputmode="decimal" step="0.5"><em>cm</em></span></label>
+            <label class="champ"><span>Cuisse</span><span class="saisie"><input name="cuisse" type="number" inputmode="decimal" step="0.5"><em>cm</em></span></label>
+            <p class="aide">Cou + taille (+ bassin pour une femme) suffisent pour estimer ta masse grasse (méthode US Navy). Toutes les mesures sont gardées dans l'historique.</p>
+          </details>
 
-          <fieldset class="carte">
-            <legend>Objectif</legend>
+          <details class="carte pliable">
+            <summary><span class="pli-titre">Objectif</span><span class="pli-resume" id="resume-objectif"></span></summary>
             <label class="champ"><span>Poids cible</span><span class="saisie"><input name="poids_cible" type="number" inputmode="decimal" step="0.5"><em>kg</em></span></label>
             <div class="champ colonne"><span>Rythme</span>
               <div class="segment" data-name="rythme">
@@ -134,19 +157,55 @@
             <label class="champ"><span>Protéines</span><span class="saisie"><input name="prot_kg" type="number" inputmode="decimal" step="0.1" placeholder="1,8"><em>g/kg</em></span></label>
             <label class="champ"><span>Lipides</span><span class="saisie"><input name="lip_kg" type="number" inputmode="decimal" step="0.1" placeholder="0,9"><em>g/kg</em></span></label>
             <p class="aide">Protéines et lipides sont calculés sur le poids cible, les glucides complètent le reste.</p>
-          </fieldset>
+          </details>
         </form>
 
-        <div class="carte" id="resultats"></div>
-
-        <div class="carte donnees">
-          <h2>Données</h2>
+        <details class="carte pliable donnees">
+          <summary><span class="pli-titre">Données</span><span class="pli-resume">Sauvegarde</span></summary>
           <p class="aide">Tout est stocké sur ton téléphone. Exporte la base de temps en temps pour la sauvegarder.</p>
           <div class="boutons">
             <button class="btn" id="btn-export">Exporter la base</button>
             <label class="btn btn-clair">Importer une base<input type="file" id="import-db" accept=".db,.sqlite,application/octet-stream" hidden></label>
           </div>
           <p class="source">Données nutritionnelles : Anses, table Ciqual 2025 · produits scannés : Open Food Facts (ODbL).</p>
+        </details>
+      </section>
+
+      <!-- ===== Évolution (écran le plus à droite) ===== -->
+      <section class="ecran" id="ecran-stats" aria-label="Évolution">
+        <h1 class="titre-ecran">Évolution</h1>
+
+        <div class="carte stat">
+          <h2>Poids</h2>
+          <div class="stat-chiffres" id="stat-poids-chiffres"></div>
+          <div class="graphe" id="graphe-poids"></div>
+          <form class="pesee" id="form-pesee">
+            <span class="saisie"><input id="pesee" type="number" inputmode="decimal" step="0.1" placeholder="Poids du jour"><em>kg</em></span>
+            <button class="btn" type="submit">Enregistrer</button>
+          </form>
+        </div>
+
+        <div class="carte stat">
+          <h2>Mensurations</h2>
+          <div class="puces-choix" id="choix-mesure"></div>
+          <div class="stat-chiffres" id="stat-mesure-chiffres"></div>
+          <div class="graphe" id="graphe-mesure"></div>
+        </div>
+
+        <div class="carte stat">
+          <h2>Apports</h2>
+          <div class="segment" id="periode-apports">
+            <button type="button" data-v="7" class="actif">7 jours</button><button type="button" data-v="30">30 jours</button>
+          </div>
+          <div class="graphe" id="graphe-kcal"></div>
+          <div id="stat-macros"></div>
+          <div id="stat-micros"></div>
+        </div>
+
+        <div class="carte stat">
+          <h2>Activités</h2>
+          <div id="stat-activites"></div>
+          <div class="graphe" id="graphe-activites"></div>
         </div>
       </section>
     </div>
@@ -155,6 +214,7 @@
       <button class="point" data-ecran="0" aria-label="Recettes"></button>
       <button class="point actif" data-ecran="1" aria-label="Accueil"></button>
       <button class="point" data-ecran="2" aria-label="Profil"></button>
+      <button class="point" data-ecran="3" aria-label="Évolution"></button>
     </nav>
   </main>
 
@@ -257,6 +317,56 @@
       <button class="btn btn-clair" id="feuille-annuler">Annuler</button>
       <button class="btn" id="feuille-valider">Ajouter</button>
     </div>
+  </section>
+
+  <!-- ===== Feuille activité ===== -->
+  <section class="feuille" id="feuille-activite" hidden aria-modal="true" role="dialog">
+    <div class="feuille-poignee"></div>
+    <h3 id="act-titre">Nouvelle activité</h3>
+    <div class="segment" id="act-type">
+      <button type="button" data-v="course" class="actif">Course</button><button type="button" data-v="natation">Natation</button>
+    </div>
+    <label class="champ"><span>Durée</span><span class="saisie"><input id="act-duree" type="number" inputmode="numeric" step="1"><em>min</em></span></label>
+    <label class="champ"><span>Distance</span><span class="saisie"><input id="act-distance" type="number" inputmode="decimal" step="0.1"><em id="act-unite">km</em></span></label>
+    <label class="champ"><span>Calories <small>(montre)</small></span><span class="saisie"><input id="act-kcal" type="number" inputmode="numeric" step="1"><em>kcal</em></span></label>
+    <p class="aide" id="act-estimation"></p>
+    <div class="boutons">
+      <button class="btn btn-clair" id="act-supprimer" hidden>Supprimer</button>
+      <button class="btn btn-clair" id="act-annuler">Annuler</button>
+      <button class="btn" id="act-valider">Ajouter</button>
+    </div>
+  </section>
+
+  <!-- ===== Créer / modifier un aliment ===== -->
+  <section class="page" id="page-aliment" hidden>
+    <header class="page-entete">
+      <button class="btn-icone" data-fermer aria-label="Retour"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <div class="page-titre"><h2 id="alim-titre">Nouvel aliment</h2><span>valeurs pour 100 g</span></div>
+      <button class="btn-icone" id="alim-supprimer" aria-label="Supprimer l'aliment" hidden>
+        <svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>
+      </button>
+    </header>
+    <form class="page-contenu recette-contenu" id="form-aliment" autocomplete="off">
+      <input class="recette-nom" name="nom" type="text" placeholder="Nom de l'aliment" required>
+      <div class="carte">
+        <label class="champ"><span>Marque <small>(optionnel)</small></span><input name="marque" type="text"></label>
+        <label class="champ"><span>Énergie</span><span class="saisie"><input name="kcal" type="number" inputmode="decimal" step="any"><em>kcal</em></span></label>
+        <p class="aide" id="alim-kcal-aide"></p>
+        <label class="champ"><span>Protéines</span><span class="saisie"><input name="proteines" type="number" inputmode="decimal" step="any"><em>g</em></span></label>
+        <label class="champ"><span>Glucides</span><span class="saisie"><input name="glucides" type="number" inputmode="decimal" step="any"><em>g</em></span></label>
+        <label class="champ"><span>dont sucres</span><span class="saisie"><input name="sucres" type="number" inputmode="decimal" step="any"><em>g</em></span></label>
+        <label class="champ"><span>Lipides</span><span class="saisie"><input name="lipides" type="number" inputmode="decimal" step="any"><em>g</em></span></label>
+        <label class="champ"><span>dont acides gras saturés</span><span class="saisie"><input name="ags" type="number" inputmode="decimal" step="any"><em>g</em></span></label>
+        <label class="champ"><span>Fibres</span><span class="saisie"><input name="fibres" type="number" inputmode="decimal" step="any"><em>g</em></span></label>
+        <label class="champ"><span>Sel</span><span class="saisie"><input name="sel" type="number" inputmode="decimal" step="any"><em>g</em></span></label>
+      </div>
+      <div class="carte">
+        <label class="champ"><span>Portion habituelle <small>(optionnel)</small></span><input name="portion_lib" type="text" placeholder="ex : 1 part"></label>
+        <label class="champ"><span>Poids de la portion</span><span class="saisie"><input name="portion_g" type="number" inputmode="decimal" step="any"><em>g</em></span></label>
+        <label class="champ"><span>Touche sucrée / plaisir</span><input name="plaisir" type="checkbox" class="interrupteur"></label>
+      </div>
+    </form>
+    <div class="page-pied"><button class="btn" id="alim-enregistrer">Enregistrer l'aliment</button></div>
   </section>
 
   <!-- ===== Scan ===== -->

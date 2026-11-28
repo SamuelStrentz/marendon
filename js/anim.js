@@ -51,10 +51,26 @@ function sceneVerres() {
   </div>`;
 }
 
+const BRAVO = ['Bravo !', 'Bien joué !', 'Ça, c\'est fait !'];
+function sceneMedaille() {
+  return `<div class="fete-scene">
+    <svg viewBox="0 0 160 160">
+      <g class="medaille">
+        <path d="M52 8h22l12 52H64z" fill="#3F7CA0"/><path d="M108 8H86L74 60h22z" fill="#C4573A"/>
+        <circle cx="80" cy="98" r="40" fill="#E7A93A" stroke="#B9801F" stroke-width="5"/>
+        <circle cx="80" cy="98" r="27" fill="none" stroke="#FBE3A8" stroke-width="3"/>
+        <path d="M80 80l5.5 11.5 12.5 1.5-9.2 8.6 2.4 12.4L80 108l-11.2 6 2.4-12.4-9.2-8.6 12.5-1.5z" fill="#FBF7F1"/>
+      </g>
+      <g class="etincelle" fill="#E7A93A"><path d="M24 70l4 9 9 4-9 4-4 9-4-9-9-4 9-4z"/><path d="M138 60l3 7 7 3-7 3-3 7-3-7-7-3 7-3z"/></g>
+    </svg>
+    <div class="fete-texte">${hasard(BRAVO)}</div>
+  </div>`;
+}
+
 export function celebrer(type = 'croc') {
   const zone = document.getElementById('fete');
   clearTimeout(minuteur);
-  zone.innerHTML = type === 'sante' ? sceneVerres() : scenePain();
+  zone.innerHTML = type === 'sante' ? sceneVerres() : type === 'sport' ? sceneMedaille() : scenePain();
   zone.hidden = false;
   navigator.vibrate?.(type === 'sante' ? [20, 60, 20] : [15, 120, 15, 80, 15]);
   minuteur = setTimeout(() => { zone.hidden = true; zone.innerHTML = ''; }, 1550);
