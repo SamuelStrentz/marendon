@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#FBF7F1">
+  <meta name="description" content="Lo Marendon! — suivi des calories, macros et micronutriments">
+  <title>Lo Marendon!</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="chargement" class="chargement">
+    <img src="icons/icon-192.png" alt="" width="88" height="88">
+    <h1 class="nom-appli">Lo Marendon!</h1>
+    <p id="chargement-texte">Préparation de la base…</p>
+  </div>
+
+  <main id="app" hidden>
+    <div class="ecrans" id="ecrans">
+
+      <!-- ===== Accueil ===== -->
+      <section class="ecran" id="ecran-accueil" aria-label="Accueil">
+        <header class="jour">
+          <button class="btn-icone" id="jour-prec" aria-label="Jour précédent">
+            <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+          </button>
+          <button class="jour-libelle" id="jour-libelle">Aujourd'hui</button>
+          <button class="btn-icone" id="jour-suiv" aria-label="Jour suivant">
+            <svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>
+          </button>
+        </header>
+
+        <div class="bilan">
+          <div class="bilan-total"><span id="total-kcal">0</span><small>kcal</small></div>
+          <div class="bilan-sous" id="bilan-sous">Complète ton profil pour avoir un objectif</div>
+          <div class="jauge"><div class="jauge-remplie" id="jauge-kcal"></div></div>
+          <div class="macros" id="macros-jour"></div>
+        </div>
+
+        <div class="vignettes" id="vignettes"></div>
+
+        <details class="bloc-micros" id="micros-jour-bloc">
+          <summary>Micronutriments de la journée</summary>
+          <div id="micros-jour"></div>
+        </details>
+      </section>
+
+      <!-- ===== Profil ===== -->
+      <section class="ecran" id="ecran-profil" aria-label="Profil">
+        <h1 class="titre-ecran">Profil</h1>
+
+        <form id="form-profil" autocomplete="off">
+          <fieldset class="carte">
+            <legend>Identité</legend>
+            <label class="champ"><span>Prénom</span><input name="prenom" type="text"></label>
+            <label class="champ"><span>Date de naissance</span><input name="naissance" type="date"></label>
+            <div class="champ"><span>Sexe</span>
+              <div class="segment" data-name="sexe">
+                <button type="button" data-v="H">Homme</button><button type="button" data-v="F">Femme</button>
+              </div>
+            </div>
+            <label class="champ"><span>Taille</span><span class="saisie"><input name="taille" type="number" inputmode="decimal" step="1"><em>cm</em></span></label>
+            <label class="champ"><span>Poids</span><span class="saisie"><input name="poids" type="number" inputmode="decimal" step="0.1"><em>kg</em></span></label>
+          </fieldset>
+
+          <fieldset class="carte">
+            <legend>Activité</legend>
+            <label class="champ"><span>Pas par jour</span><span class="saisie"><input name="pas" type="number" inputmode="numeric" step="100"><em>pas</em></span></label>
+            <label class="champ"><span>Calories par pas</span><span class="saisie"><input name="kcal_pas" type="number" inputmode="decimal" step="0.001" data-auto="kcal_pas"><em>kcal</em></span></label>
+            <label class="champ"><span>Course par semaine</span><span class="saisie"><input name="course_km" type="number" inputmode="decimal" step="1"><em>km</em></span></label>
+            <label class="champ"><span>Calories par km couru</span><span class="saisie"><input name="kcal_km" type="number" inputmode="decimal" step="1" data-auto="kcal_km"><em>kcal</em></span></label>
+            <label class="champ"><span>Autres sports par semaine</span><span class="saisie"><input name="sport_kcal" type="number" inputmode="numeric" step="50"><em>kcal</em></span></label>
+            <p class="aide">Laisse « calories par pas » et « par km » vides pour une estimation selon ton poids.</p>
+          </fieldset>
+
+          <fieldset class="carte">
+            <legend>Mensurations <small>(optionnel)</small></legend>
+            <label class="champ"><span>Tour de cou</span><span class="saisie"><input name="cou" type="number" inputmode="decimal" step="0.5"><em>cm</em></span></label>
+            <label class="champ"><span>Tour de taille <small>(nombril)</small></span><span class="saisie"><input name="tour_taille" type="number" inputmode="decimal" step="0.5"><em>cm</em></span></label>
+            <label class="champ" id="champ-hanches"><span>Tour de hanches</span><span class="saisie"><input name="hanches" type="number" inputmode="decimal" step="0.5"><em>cm</em></span></label>
+            <p class="aide">Permet d'estimer ta masse grasse (méthode US Navy) et ton métabolisme selon ta masse maigre.</p>
+          </fieldset>
+
+          <fieldset class="carte">
+            <legend>Objectif</legend>
+            <label class="champ"><span>Poids cible</span><span class="saisie"><input name="poids_cible" type="number" inputmode="decimal" step="0.5"><em>kg</em></span></label>
+            <div class="champ colonne"><span>Rythme</span>
+              <div class="segment" data-name="rythme">
+                <button type="button" data-v="0">Maintien</button><button type="button" data-v="0.25">−0,25</button><button type="button" data-v="0.5">−0,5</button><button type="button" data-v="0.75">−0,75</button><button type="button" data-v="1">−1</button>
+              </div>
+              <small class="aide">kg par semaine</small>
+            </div>
+            <div class="champ colonne"><span>Métabolisme de base utilisé</span>
+              <div class="segment" data-name="bmr_ref">
+                <button type="button" data-v="mifflin">Mifflin-St Jeor</button><button type="button" data-v="katch">Katch-McArdle</button>
+              </div>
+            </div>
+            <label class="champ"><span>Ajouter l'effet thermique des aliments</span><input name="avec_tef" type="checkbox" class="interrupteur"></label>
+            <label class="champ"><span>Protéines</span><span class="saisie"><input name="prot_kg" type="number" inputmode="decimal" step="0.1" placeholder="1,8"><em>g/kg</em></span></label>
+            <label class="champ"><span>Lipides</span><span class="saisie"><input name="lip_kg" type="number" inputmode="decimal" step="0.1" placeholder="0,9"><em>g/kg</em></span></label>
+            <p class="aide">Protéines et lipides sont calculés sur le poids cible, les glucides complètent le reste.</p>
+          </fieldset>
+        </form>
+
+        <div class="carte" id="resultats"></div>
+
+        <div class="carte donnees">
+          <h2>Données</h2>
+          <p class="aide">Tout est stocké sur ton téléphone. Exporte la base de temps en temps pour la sauvegarder.</p>
+          <div class="boutons">
+            <button class="btn" id="btn-export">Exporter la base</button>
+            <label class="btn btn-clair">Importer une base<input type="file" id="import-db" accept=".db,.sqlite,application/octet-stream" hidden></label>
+          </div>
+          <p class="source">Données nutritionnelles : Anses, table Ciqual 2025 · produits scannés : Open Food Facts (ODbL).</p>
+        </div>
+      </section>
+    </div>
+
+    <nav class="points" aria-label="Écrans">
+      <button class="point actif" data-ecran="0" aria-label="Accueil"></button>
+      <button class="point" data-ecran="1" aria-label="Profil"></button>
+    </nav>
+  </main>
+
+  <!-- ===== Page repas ===== -->
+  <section class="page" id="page-repas" hidden>
+    <header class="page-entete">
+      <button class="btn-icone" data-fermer aria-label="Retour"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <div class="page-titre">
+        <h2 id="repas-titre">Repas</h2>
+        <span id="repas-kcal">0 kcal</span>
+      </div>
+      <span class="btn-icone"></span>
+    </header>
+    <div class="macros macros-repas" id="repas-macros"></div>
+
+    <div class="recherche">
+      <div class="recherche-barre">
+        <svg viewBox="0 0 24 24" class="loupe"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+        <input id="recherche" type="search" placeholder="Rechercher un aliment" enterkeyhint="search" autocomplete="off">
+        <button class="btn-icone" id="btn-scan" aria-label="Scanner un code-barres">
+          <svg viewBox="0 0 24 24"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M7 9v6M10 9v6M13 9v6M16 9v6"/></svg>
+        </button>
+      </div>
+      <label class="tout-ciqual"><input type="checkbox" id="tout-ciqual"> Toute la table Ciqual</label>
+    </div>
+
+    <div class="page-contenu">
+      <div id="resultats-recherche" class="liste" hidden></div>
+      <div id="repas-vue">
+        <div id="recents"></div>
+        <h3 class="sous-titre" id="titre-contenu">Dans ce repas</h3>
+        <div id="repas-items" class="liste"></div>
+        <details class="bloc-micros" id="micros-repas-bloc">
+          <summary>Micronutriments du repas</summary>
+          <div id="micros-repas"></div>
+        </details>
+        <div id="boissons" hidden></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== Feuille quantité ===== -->
+  <div class="voile" id="voile" hidden></div>
+  <section class="feuille" id="feuille" hidden aria-modal="true" role="dialog">
+    <div class="feuille-poignee"></div>
+    <h3 id="feuille-nom">Aliment</h3>
+    <p class="feuille-info" id="feuille-info"></p>
+    <div class="quantite">
+      <button class="btn-rond" data-delta="-10" aria-label="Moins 10 g">−</button>
+      <span class="saisie grande"><input id="feuille-grammes" type="number" inputmode="decimal" step="1"><em>g</em></span>
+      <button class="btn-rond" data-delta="10" aria-label="Plus 10 g">+</button>
+    </div>
+    <div class="portions" id="feuille-portions"></div>
+    <div class="feuille-calcul" id="feuille-calcul"></div>
+    <div class="boutons">
+      <button class="btn btn-clair" id="feuille-supprimer" hidden>Supprimer</button>
+      <button class="btn btn-clair" id="feuille-annuler">Annuler</button>
+      <button class="btn" id="feuille-valider">Ajouter</button>
+    </div>
+  </section>
+
+  <!-- ===== Scan ===== -->
+  <section class="scan" id="scan" hidden>
+    <video id="scan-video" playsinline muted></video>
+    <div class="scan-cadre"></div>
+    <p class="scan-texte" id="scan-texte">Vise le code-barres</p>
+    <form class="scan-manuel" id="scan-manuel">
+      <input id="scan-code" type="text" inputmode="numeric" placeholder="ou saisis le code (EAN)">
+      <button class="btn" type="submit">OK</button>
+    </form>
+    <button class="btn btn-clair scan-fermer" data-fermer>Fermer</button>
+  </section>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="lib/sql-wasm.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

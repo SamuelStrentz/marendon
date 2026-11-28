@@ -1,0 +1,171 @@
+// Requêtes : recherche d'aliments, journal, totaux et micronutriments.
+import { tous, un, executer, dernierId } from './db.js';
+import { normaliser, dateIso } from './util.js';
+
+export const REPAS = [
+  { cle: 'petit_dej', nom: 'Petit-déjeuner', ico: '<svg viewBox="0 0 24 24"><path d="M3 17h18M6 17a6 6 0 0 1 12 0M12 4v3M4.6 9.6l2 1.4M19.4 9.6l-2 1.4"/></svg>' },
+  { cle: 'dejeuner', nom: 'Déjeuner', ico: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg>' },
+  { cle: 'diner', nom: 'Dîner', ico: '<svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>' },
+  { cle: 'extra', nom: 'Extra', ico: '<svg viewBox="0 0 24 24"><path d="M12 7c-1-2.5-4.5-3-6-.5S5 13 7.5 17s3.5 3.5 4.5 3.5 2-.5 4.5-3.5 3-8 1.5-10.5S13 4.5 12 7z"/><path d="M12 7c0-2 1-3.5 3-4"/></svg>' },
+  { cle: 'beuverie', nom: 'Beuverie', ico: '<svg viewBox="0 0 24 24"><path d="M7 3h10l-1 7a4 4 0 0 1-8 0L7 3zM12 14v6M8.5 21h7"/></svg>' },
+];
+
+const MACROS = ['kcal', 'proteines', 'glucides', 'sucres', 'lipides', 'ags', 'fibres', 'sel', 'alcool'];
+const sommeMacros = MACROS.map(c => `COALESCE(SUM(a.${c} * j.grammes / 100), 0) AS ${c}`).join(', ');
+
+// ---------- Journal ----------
+export function itemsRepas(date, repas) {
+  return tous(`SELECT j.id, j.grammes, j.libelle_portion, a.id AS aliment_id, a.nom, a.nom_court, a.source, a.marque,
+      a.kcal * j.grammes / 100 AS kcal, a.proteines * j.grammes / 100 AS proteines,
+      a.glucides * j.grammes / 100 AS glucides, a.lipides * j.grammes / 100 AS lipides
+    FROM journal j JOIN aliment a ON a.id = j.aliment_id
+    WHERE j.date = ? AND j.repas = ? ORDER BY j.id`, [date, repas]);
+}
+
+export function totauxRepas(date) {
+  const lignes = tous(`SELECT j.repas, COUNT(*) AS n, ${sommeMacros}
+    FROM journal j JOIN aliment a ON a.id = j.aliment_id WHERE j.date = ? GROUP BY j.repas`, [date]);
+  const parRepas = Object.fromEntries(lignes.map(l => [l.repas, l]));
+  const actifs = etatsRepas(date);
+  const jour = Object.fromEntries(MACROS.map(c => [c, 0]));
+  for (const l of lignes) if (actifs[l.repas]) for (const c of MACROS) jour[c] += l[c];
+  return { parRepas, actifs, jour };
+}
+
+export function totalRepas(date, repas) {
+  return un(`SELECT COUNT(*) AS n, ${sommeMacros} FROM journal j JOIN aliment a ON a.id = j.aliment_id
+    WHERE j.date = ? AND j.repas = ?`, [date, repas]);
+}
+
+export function etatsRepas(date) {
+  const etats = Object.fromEntries(REPAS.map(r => [r.cle, true]));
+  for (const l of tous('SELECT repas, actif FROM journee_repas WHERE date = ?', [date])) etats[l.repas] = !!l.actif;
+  return etats;
+}
+export function basculerRepas(date, repas, actif) {
+  executer(`INSERT INTO journee_repas(date, repas, actif) VALUES (?, ?, ?)
+    ON CONFLICT(date, repas) DO UPDATE SET actif = excluded.actif`, [date, repas, actif ? 1 : 0]);
+}
+
+export function ajouter(date, repas, alimentId, grammes, libelle = null) {
+  executer('INSERT INTO journal(date, repas, aliment_id, grammes, libelle_portion, ajout) VALUES (?, ?, ?, ?, ?, ?)',
+    [date, repas, alimentId, grammes, libelle, new Date().toISOString()]);
+}
+export function modifier(id, grammes) {
+  executer('UPDATE journal SET grammes = ?, libelle_portion = NULL WHERE id = ?', [grammes, id]);
+}
+export function supprimer(id) {
+  executer('DELETE FROM journal WHERE id = ?', [id]);
+}
+
+// ---------- Micronutriments ----------
+// repas = null → toute la journée (repas actifs seulement)
+export function micros(date, repas = null) {
+  let filtre = 'j.date = ?';
+  const params = [date];
+  if (repas) { filtre += ' AND j.repas = ?'; params.push(repas); }
+  else {
+    const actifs = Object.entries(etatsRepas(date)).filter(([, v]) => v).map(([k]) => k);
+    if (!actifs.length) return { lignes: [], nItems: 0, nScannes: 0 };
+    filtre += ` AND j.repas IN (${actifs.map(() => '?').join(',')})`;
+    params.push(...actifs);
+  }
+  const { nItems, nScannes } = un(`SELECT COUNT(*) AS nItems, COALESCE(SUM(a.source = 'off'), 0) AS nScannes
+    FROM journal j JOIN aliment a ON a.id = j.aliment_id WHERE ${filtre}`, params);
+  const lignes = tous(`SELECT n.code, n.nom, n.unite, n.ar, n.categorie,
+      SUM(an.valeur * j.grammes / 100) AS total, COUNT(DISTINCT j.id) AS couverts
+    FROM journal j
+    JOIN aliment_nutriment an ON an.aliment_id = j.aliment_id
+    JOIN nutriment n ON n.id = an.nutriment_id
+    WHERE ${filtre} AND n.categorie IN ('mineral', 'vitamine') OR (${filtre} AND n.code IN ('fibres', 'sucres', 'ags', 'sel', 'cholesterol', 'omega3'))
+    GROUP BY n.id ORDER BY n.ordre`, [...params, ...params]);
+  return { lignes, nItems, nScannes };
+}
+
+// ---------- Recherche ----------
+export function rechercher(texte, toutCiqual = false) {
+  const mots = normaliser(texte).split(/\s+/).filter(m => m.length > 0);
+  if (!mots.length) return [];
+  const bitMois = 1 << new Date().getMonth();
+  const conds = mots.map(() => 'nom_recherche LIKE ?').join(' AND ');
+  const params = mots.map(m => `%${m}%`);
+  return tous(`SELECT id, nom, nom_court, kcal, saison, source, marque, famille
+    FROM aliment
+    WHERE kcal IS NOT NULL AND (visible = 1 OR source <> 'ciqual' OR ?) AND ${conds}
+    ORDER BY favori DESC, (source = 'off') DESC, (nom_court IS NOT NULL) DESC,
+      (instr(nom_recherche, ?) = 1) DESC, ((saison & ?) <> 0) DESC,
+      length(COALESCE(nom_court, nom)) LIMIT 50`,
+    [toutCiqual ? 1 : 0, ...params, mots[0], bitMois]);
+}
+
+export function recents(repas) {
+  return tous(`SELECT a.id, COALESCE(a.nom_court, a.nom) AS nom, a.kcal,
+      (SELECT grammes FROM journal j2 WHERE j2.aliment_id = a.id AND j2.repas = ? ORDER BY j2.id DESC LIMIT 1) AS grammes,
+      (SELECT libelle_portion FROM journal j2 WHERE j2.aliment_id = a.id AND j2.repas = ? ORDER BY j2.id DESC LIMIT 1) AS libelle
+    FROM journal j JOIN aliment a ON a.id = j.aliment_id
+    WHERE j.repas = ? GROUP BY a.id ORDER BY MAX(j.id) DESC LIMIT 12`, [repas, repas, repas]);
+}
+
+export function aliment(id) {
+  return un('SELECT * FROM aliment WHERE id = ?', [id]);
+}
+export function portions(id) {
+  return tous('SELECT libelle, grammes FROM portion WHERE aliment_id = ? ORDER BY ordre', [id]);
+}
+export function boissons() {
+  return tous(`SELECT b.aliment_id, b.categorie, b.libelle, b.ml, b.grammes, a.nom_court, a.kcal
+    FROM boisson b JOIN aliment a ON a.id = b.aliment_id ORDER BY b.ordre`);
+}
+export function deSaison(saison) {
+  return !!(saison & (1 << new Date().getMonth()));
+}
+
+// ---------- Open Food Facts ----------
+// unités OFF : les _100g sont en g → conversion vers l'unité du nutriment
+const OFF = {
+  kcal: ['energy-kcal_100g', 1], proteines: ['proteins_100g', 1], glucides: ['carbohydrates_100g', 1],
+  sucres: ['sugars_100g', 1], lipides: ['fat_100g', 1], ags: ['saturated-fat_100g', 1], fibres: ['fiber_100g', 1],
+  sel: ['salt_100g', 1], alcool: ['alcohol_100g', 0.789], amidon: ['starch_100g', 1],
+  sodium: ['sodium_100g', 1000], calcium: ['calcium_100g', 1000], fer: ['iron_100g', 1000],
+  magnesium: ['magnesium_100g', 1000], potassium: ['potassium_100g', 1000], phosphore: ['phosphorus_100g', 1000],
+  zinc: ['zinc_100g', 1000], vit_c: ['vitamin-c_100g', 1000], vit_d: ['vitamin-d_100g', 1e6], vit_a: ['vitamin-a_100g', 1e6],
+  vit_b1: ['vitamin-b1_100g', 1000], vit_b2: ['vitamin-b2_100g', 1000], vit_b6: ['vitamin-b6_100g', 1000],
+  vit_b9: ['vitamin-b9_100g', 1e6], vit_b12: ['vitamin-b12_100g', 1e6], iode: ['iodine_100g', 1e6],
+};
+
+export function alimentParCode(ean) {
+  return un("SELECT * FROM aliment WHERE source = 'off' AND code_source = ?", [ean]);
+}
+
+export async function importerOff(ean) {
+  const champs = 'product_name,product_name_fr,brands,nutriments,serving_quantity,quantity';
+  const rep = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(ean)}.json?fields=${champs}`);
+  if (!rep.ok && rep.status !== 404) throw new Error('Open Food Facts ne répond pas');
+  const data = await rep.json();
+  if (data.status !== 1 || !data.product) return null;
+  const p = data.product;
+  const n = p.nutriments || {};
+  const val = code => {
+    const [cle, facteur] = OFF[code];
+    let v = n[cle];
+    if (code === 'kcal' && v == null && n['energy_100g'] != null) v = n['energy_100g'] / 4.184;
+    return v == null || v === '' || isNaN(v) ? null : Number(v) * facteur;
+  };
+  if (val('kcal') == null) return { incomplet: true, nom: p.product_name_fr || p.product_name };
+  const nom = (p.product_name_fr || p.product_name || `Produit ${ean}`).trim();
+  const marque = (p.brands || '').split(',')[0].trim() || null;
+  const macros = ['kcal', 'proteines', 'glucides', 'sucres', 'lipides', 'ags', 'fibres', 'sel', 'alcool'];
+  executer(`INSERT INTO aliment(nom, nom_court, nom_recherche, source, code_source, marque, famille, visible, ${macros.join(',')}, date_maj)
+    VALUES (?, ?, ?, 'off', ?, ?, 'Produits scannés', 1, ${macros.map(() => '?').join(',')}, ?)`,
+    [nom, nom, normaliser(`${nom} ${marque ?? ''}`), ean, marque, ...macros.map(c => val(c) ?? (c === 'alcool' ? 0 : null)), dateIso(new Date())]);
+  const id = dernierId();
+  for (const code of Object.keys(OFF)) {
+    const v = val(code);
+    if (v == null) continue;
+    executer(`INSERT INTO aliment_nutriment(aliment_id, nutriment_id, valeur)
+      SELECT ?, id, ? FROM nutriment WHERE code = ?`, [id, v, code]);
+  }
+  const portion = Number(p.serving_quantity);
+  if (portion > 0) executer('INSERT INTO portion(aliment_id, libelle, grammes, ordre) VALUES (?, ?, ?, 0)', [id, '1 portion', portion]);
+  return aliment(id);
+}

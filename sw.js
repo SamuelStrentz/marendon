@@ -1,0 +1,24 @@
+// Cache hors ligne de l'application (la base de l'utilisateur vit dans IndexedDB, pas ici).
+const VERSION = 'marendon-lot1';
+const FICHIERS = [
+  './', 'index.html', 'manifest.webmanifest', 'css/style.css',
+  'js/app.js', 'js/db.js', 'js/nutrition.js', 'js/profil.js', 'js/scan.js', 'js/util.js',
+  'lib/sql-wasm.js', 'lib/sql-wasm.wasm', 'data/base.db',
+  'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
+];
+
+self.addEventListener('install', e => {
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(FICHIERS)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', e => {
+  e.waitUntil(caches.keys()
+    .then(cles => Promise.all(cles.filter(c => c !== VERSION).map(c => caches.delete(c))))
+    .then(() => self.clients.claim()));
+});
+
+self.addEventListener('fetch', e => {
+  const url = new URL(e.request.url);
+  if (e.request.method !== 'GET' || url.origin !== location.origin) return; // Open Food Facts : réseau direct
+  e.respondWith(caches.match(e.request, { ignoreSearch: true }).then(r => r || fetch(e.request)));
+});
