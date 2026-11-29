@@ -1,6 +1,6 @@
 // Base SQLite (sql.js) gardée en mémoire et sauvegardée dans IndexedDB après chaque modification.
 const IDB_NOM = 'marendon';
-const VERSION_BASE = 3;   // à augmenter quand data/base.db change
+const VERSION_BASE = 4;   // à augmenter quand data/base.db change
 const IDB_STORE = 'fichiers';
 const CLE_DB = 'base';
 
@@ -102,6 +102,14 @@ async function mettreAJourBase() {
     const existants = new Set(tous("SELECT name FROM sqlite_master").map(l => l.name));
     for (const { name, sql } of lire("SELECT name, sql FROM sqlite_master WHERE sql IS NOT NULL AND type IN ('table', 'index') ORDER BY type DESC")) {
       if (!existants.has(name)) db.exec(sql);
+    }
+    // Colonnes ajoutées aux tables existantes
+    for (const { name } of lire("SELECT name FROM sqlite_master WHERE type = 'table'")) {
+      if (!existants.has(name)) continue;
+      const presentes = new Set(tous(`SELECT name FROM pragma_table_info('${name}')`).map(c => c.name));
+      for (const col of lire(`SELECT name, type FROM pragma_table_info('${name}')`)) {
+        if (!presentes.has(col.name)) db.exec(`ALTER TABLE ${name} ADD COLUMN ${col.name} ${col.type}`);
+      }
     }
     db.exec('DROP TABLE IF EXISTS boisson');
     // 2. Données de référence

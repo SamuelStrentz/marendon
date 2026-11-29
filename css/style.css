@@ -427,3 +427,11 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .top-ligne .barre { grid-column: 1 / -1; height: 5px; border-radius: 3px; background: var(--ligne); overflow: hidden; }
 .top-ligne .barre i { display: block; height: 100%; background: var(--terre); border-radius: 3px; }
 .top-ligne .sec { grid-column: 1 / -1; font-size: 12.5px; color: var(--doux); }
+
+/* ---------- Lot 6 : pastilles des nutriments ---------- */
+.pastille-n { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+.pastille-n.vert { background: var(--vert); }
+.pastille-n.gris { background: #fff; box-shadow: inset 0 0 0 1.5px #C9BDB2; }
+.pastille-n.orange { background: #E08A1E; }
+.pastille-n.rouge { background: var(--rouge); }
+.couverture .pastille-n { margin: 0 2px 0 4px; }

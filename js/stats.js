@@ -216,13 +216,16 @@ function afficherApports() {
       <span class="barre"><i style="width:${Math.min(100, pct ?? 0)}%"></i>${pct > 100 ? `<em style="left:${100 / pct * 100}%"></em>` : ''}</span>
       <small>${detail}</small></div>`).join('');
 
-  const micros = tous(`SELECT n.nom, n.ar, SUM(an.valeur * j.grammes / 100) / ? AS moy
+  const tousMicros = tous(`SELECT n.code, n.nom, n.ar, n.sens, n.mini, n.maxi, n.echelle, SUM(an.valeur * j.grammes / 100) / ? AS moy
     FROM journal j JOIN aliment_nutriment an ON an.aliment_id = j.aliment_id JOIN nutriment n ON n.id = an.nutriment_id
     LEFT JOIN journee_repas jr ON jr.date = j.date AND jr.repas = j.repas
-    WHERE j.date >= ? AND COALESCE(jr.actif, 1) = 1 AND n.ar IS NOT NULL GROUP BY n.id`, [saisis.length, jours[0]])
-    .map(x => ({ ...x, pct: x.moy / x.ar * 100 })).sort((a, b) => a.pct - b.pct);
+    WHERE j.date >= ? AND COALESCE(jr.actif, 1) = 1 AND (n.ar IS NOT NULL OR n.code = 'retinol') GROUP BY n.id`, [saisis.length, jours[0]]);
+  const retinol = tousMicros.find(x => x.code === 'retinol')?.moy ?? 0;
+  const kcalObj = saisis.map(d => contexte.objectifDuJour(d)?.objectif).filter(Boolean);
+  const kcalMoy = kcalObj.length ? kcalObj.reduce((s, v) => s + v, 0) / kcalObj.length : null;
+  const micros = tousMicros.filter(x => x.ar).map(x => ({ ...x, total: x.moy, pct: x.moy / x.ar * 100 })).sort((a, b) => a.pct - b.pct);
   $('stat-micros').innerHTML = micros.length ? `<h3 class="sous-titre">Micronutriments <small>(% des apports de référence)</small></h3>` +
-    micros.map(x => `<div class="micro"><span>${el(x.nom)}</span><span class="val">${fmt(x.pct)} %</span><span class="barre"><i style="width:${Math.min(100, x.pct)}%"></i></span></div>`).join('') : '';
+    micros.map(x => `<div class="micro"><span>${el(x.nom)}</span><span class="val">${contexte.pastille(x, kcalMoy, retinol)}${fmt(x.pct)} %</span><span class="barre"><i style="width:${Math.min(100, x.pct)}%"></i></span></div>`).join('') : '';
 }
 
 function afficherActivites() {

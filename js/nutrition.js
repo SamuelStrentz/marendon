@@ -72,12 +72,12 @@ export function micros(date, repas = null) {
   }
   const { nItems, nScannes } = un(`SELECT COUNT(*) AS nItems, COALESCE(SUM(a.source = 'off'), 0) AS nScannes
     FROM journal j JOIN aliment a ON a.id = j.aliment_id WHERE ${filtre}`, params);
-  const lignes = tous(`SELECT n.code, n.nom, n.unite, n.ar, n.categorie,
+  const lignes = tous(`SELECT n.code, n.nom, n.unite, n.ar, n.categorie, n.sens, n.mini, n.maxi, n.echelle,
       SUM(an.valeur * j.grammes / 100) AS total, COUNT(DISTINCT j.id) AS couverts
     FROM journal j
     JOIN aliment_nutriment an ON an.aliment_id = j.aliment_id
     JOIN nutriment n ON n.id = an.nutriment_id
-    WHERE ${filtre} AND n.categorie IN ('mineral', 'vitamine') OR (${filtre} AND n.code IN ('fibres', 'sucres', 'ags', 'sel', 'cholesterol', 'omega3'))
+    WHERE ${filtre} AND n.categorie IN ('mineral', 'vitamine') OR (${filtre} AND n.code IN ('fibres', 'sucres', 'ags', 'sel', 'cholesterol', 'omega3', 'retinol'))
     GROUP BY n.id ORDER BY n.ordre`, [...params, ...params]);
   return { lignes, nItems, nScannes };
 }

@@ -33,7 +33,7 @@ async function demarrer() {
   $('app').hidden = false;
   allerA(ACCUEIL, false);
   initProfil((res, p) => { etat.profil = res; etat.p = p; afficherAccueil(); });
-  initStats({ objectifDuJour: date => objectifsDe(date) });
+  initStats({ objectifDuJour: date => objectifsDe(date), pastille: pastilleNutriment });
   initSwipe();
   initAccueil();
   initRepas();
@@ -212,8 +212,28 @@ function afficherRecos() {
     : '<p class="couverture">Calories, macros, fibres, sel et micronutriments sont dans les clous sur tes derniers jours complets.</p>';
 }
 
+// Pastille : vert = bonne dose ; gris = pas encore atteint ; orange = plafond de sécurité dépassé ; rouge = à limiter, dépassé
+function pastilleNutriment(l, kcalObjectif, retinol = 0) {
+  if (!l.sens) return '';
+  let etatP;
+  if (l.sens === 'limiter') {
+    const max = l.maxi * (l.echelle && kcalObjectif ? kcalObjectif / 2000 : 1);
+    etatP = l.total <= max ? 'vert' : 'rouge';
+  } else {
+    const valeurPlafond = l.code === 'vit_a' ? retinol : l.total;
+    const mini = l.mini ?? l.ar;
+    if (l.sens === 'plafond' && valeurPlafond > l.maxi) etatP = 'orange';
+    else etatP = mini && l.total >= mini ? 'vert' : 'gris';
+  }
+  const titres = { vert: 'Bonne dose', gris: 'Pas encore atteint', orange: 'Au-dessus du plafond de sécurité', rouge: 'Au-dessus du maximum conseillé' };
+  return `<i class="pastille-n ${etatP}" title="${titres[etatP]}"></i>`;
+}
+
 function afficherMicros(zone, { lignes, nItems, nScannes }, cliquable = false) {
   if (!nItems) { zone.innerHTML = '<p class="couverture">Rien de saisi.</p>'; return; }
+  const retinol = lignes.find(l => l.code === 'retinol')?.total ?? 0;
+  lignes = lignes.filter(l => l.code !== 'retinol');
+  const kcalObjectif = objectifs()?.objectif;
   const groupes = [
     ['Autres', l => !['mineral', 'vitamine'].includes(l.categorie)],
     ['Minéraux', l => l.categorie === 'mineral'],
@@ -226,11 +246,11 @@ function afficherMicros(zone, { lignes, nItems, nScannes }, cliquable = false) {
     html += `<div class="micros-groupe"><h4>${titre}</h4>` + ls.map(l => {
       const pct = l.ar ? l.total / l.ar * 100 : null;
       const dec = l.total < 10 ? (l.total < 1 ? 2 : 1) : 0;
-      return `<div class="micro${cliquable && l.total > 0 ? ' cliquable" data-code="' + l.code : ''}"><span>${el(l.nom)}</span><span class="val">${fmt(l.total, dec)} ${l.unite}${pct != null ? ` · ${fmt(pct)} %` : ''}</span>
+      return `<div class="micro${cliquable && l.total > 0 ? ' cliquable" data-code="' + l.code : ''}"><span>${el(l.nom)}</span><span class="val">${pastilleNutriment(l, kcalObjectif, retinol)}${fmt(l.total, dec)} ${l.unite}${pct != null ? ` · ${fmt(pct)} %` : ''}</span>
         ${pct != null ? `<span class="barre"><i style="width:${Math.min(100, pct)}%"></i></span>` : ''}</div>`;
     }).join('') + '</div>';
   }
-  html += '<p class="couverture">% des apports de référence (règlement UE 1169/2011).</p>';
+  html += '<p class="couverture">% des apports de référence (règlement UE 1169/2011). Pastille : <i class="pastille-n vert"></i> bonne dose · <i class="pastille-n gris"></i> pas encore atteint · <i class="pastille-n orange"></i> plafond de sécurité dépassé · <i class="pastille-n rouge"></i> à limiter, maximum dépassé.</p>';
   zone.innerHTML = html;
 }
 
