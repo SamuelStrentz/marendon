@@ -127,12 +127,13 @@ function changerJour(delta) {
 }
 
 // objectifs : cibles du profil (g/jour). Sans profil, les barres montrent la part de chaque macro dans l'énergie.
-function macrosHtml(t, objectifs, afficherObjectif = true) {
+function macrosHtml(t, objectifs, afficherObjectif = true, cliquable = false) {
   const kcalMacros = (t.proteines * 4 + t.glucides * 4 + t.lipides * 9) || 1;
+  const codes = { p: 'proteines', g: 'glucides', l: 'lipides' };
   const bloc = (cls, nom, val, obj, kcalG) => {
     const pct = obj ? val / obj * 100 : val * kcalG / kcalMacros * 100;
     const trop = obj && pct > 100 ? (pct - 100) / pct * 100 : 0;
-    return `<div class="macro ${cls}">${nom}<b>${fmt(val)}${obj && afficherObjectif ? ` <small>/ ${fmt(obj)} g</small>` : ' <small>g</small>'}</b>
+    return `<div class="macro ${cls}${cliquable && val > 0 ? ' cliquable" data-code="' + codes[cls] : ''}">${nom}<b>${fmt(val)}${obj && afficherObjectif ? ` <small>/ ${fmt(obj)} g</small>` : ' <small>g</small>'}</b>
       <div class="mini"><i style="width:${trop ? 100 - trop : Math.min(100, pct || 0)}%"></i>${trop ? `<i class="trop" style="width:${trop}%"></i>` : ''}</div></div>`;
   };
   return bloc('p', 'Protéines', t.proteines, objectifs?.prot, 4)
@@ -211,7 +212,7 @@ function afficherRecos() {
     : '<p class="couverture">Calories, macros, fibres, sel et micronutriments sont dans les clous sur tes derniers jours complets.</p>';
 }
 
-function afficherMicros(zone, { lignes, nItems, nScannes }) {
+function afficherMicros(zone, { lignes, nItems, nScannes }, cliquable = false) {
   if (!nItems) { zone.innerHTML = '<p class="couverture">Rien de saisi.</p>'; return; }
   const groupes = [
     ['Autres', l => !['mineral', 'vitamine'].includes(l.categorie)],
@@ -225,7 +226,7 @@ function afficherMicros(zone, { lignes, nItems, nScannes }) {
     html += `<div class="micros-groupe"><h4>${titre}</h4>` + ls.map(l => {
       const pct = l.ar ? l.total / l.ar * 100 : null;
       const dec = l.total < 10 ? (l.total < 1 ? 2 : 1) : 0;
-      return `<div class="micro"><span>${el(l.nom)}</span><span class="val">${fmt(l.total, dec)} ${l.unite}${pct != null ? ` · ${fmt(pct)} %` : ''}</span>
+      return `<div class="micro${cliquable && l.total > 0 ? ' cliquable" data-code="' + l.code : ''}"><span>${el(l.nom)}</span><span class="val">${fmt(l.total, dec)} ${l.unite}${pct != null ? ` · ${fmt(pct)} %` : ''}</span>
         ${pct != null ? `<span class="barre"><i style="width:${Math.min(100, pct)}%"></i></span>` : ''}</div>`;
     }).join('') + '</div>';
   }
@@ -292,10 +293,18 @@ function initRepas() {
     const f = e.target.closest('.format');
     if (!f) return;
     N.ajouter(etat.date, etat.repas, +f.dataset.aliment, +f.dataset.g, f.dataset.lib);
-    celebrer(etat.repas === 'beuverie' ? 'sante' : 'croc');
+    celebrerAjout(+f.dataset.aliment);
     afficherRepas();
   });
-  $('micros-repas-bloc').addEventListener('toggle', () => { if ($('micros-repas-bloc').open) afficherMicros($('micros-repas'), N.micros(etat.date, etat.repas)); });
+  $('micros-repas-bloc').addEventListener('toggle', () => { if ($('micros-repas-bloc').open) afficherMicros($('micros-repas'), N.micros(etat.date, etat.repas), true); });
+  // Détail du repas : d'où viennent les calories, macros et micros
+  for (const zone of [$('repas-macros'), $('micros-repas'), $('repas-kcal')]) {
+    zone.addEventListener('click', e => {
+      const c = e.target.closest('[data-code]');
+      if (c) ouvrirTop(c.dataset.code);
+    });
+  }
+  $('top-fermer').onclick = () => history.back();
   $('btn-scan').onclick = () => ouvrirScan({ surProduit: a => ouvrirFeuilleRepas({ alimentId: a.id, remplacer: true }) });
 }
 
@@ -322,7 +331,9 @@ function afficherRepas() {
   const items = N.itemsRepas(etat.date, etat.repas);
   $('repas-titre').textContent = r.nom;
   $('repas-kcal').textContent = `${fmt(t.kcal)} kcal · ${libelleJour(etat.date).toLowerCase()}`;
-  $('repas-macros').innerHTML = macrosHtml(t, objectifs(), false);
+  $('repas-macros').innerHTML = macrosHtml(t, objectifs(), false, true);
+  $('repas-kcal').dataset.code = 'kcal';
+  $('repas-kcal').classList.toggle('cliquable', t.kcal > 0);
 
   // Ce qui est déjà dans le repas (pour colorer en vert)
   const dansRepas = new Set(items.map(i => i.aliment_id));
@@ -364,7 +375,47 @@ function afficherRepas() {
       <span class="droite">${fmt(i.kcal)}<small>kcal</small></span>
     </button>`).join('') : `<p class="vide-liste">${sugg.length ? 'Choisis dans les classiques plus bas, cherche ou scanne.' : 'Cherche un aliment ou scanne un produit.'}</p>`;
   $('micros-repas-bloc').hidden = !items.length;
-  if ($('micros-repas-bloc').open) afficherMicros($('micros-repas'), N.micros(etat.date, etat.repas));
+  if ($('micros-repas-bloc').open) afficherMicros($('micros-repas'), N.micros(etat.date, etat.repas), true);
+}
+
+// Petite fête à l'ajout ; en mode chambreur, on se fait taquiner sur le gras, le sucré et les gros dépassements
+function celebrerAjout(alimentId) {
+  if (etat.repas === 'beuverie') { celebrer('sante'); return; }
+  if (etat.p.chambreur) {
+    const a = N.aliment(alimentId);
+    const grasOuSucre = a.plaisir || (a.lipides ?? 0) >= 20 || (a.sucres ?? 0) >= 15;
+    const o = objectifs();
+    const { jour } = N.totauxRepas(etat.date);
+    const debordement = o && (jour.lipides > o.lip * 1.5 || jour.glucides > o.gluc * 1.5);
+    if (grasOuSucre || debordement) { celebrer('chambre'); return; }
+  }
+  celebrer('croc');
+}
+
+// ================= D'où vient ce nutriment ? =================
+function ouvrirTop(code) {
+  const { nut, lignes, total, sansDonnee } = N.contributeurs(etat.date, etat.repas, code);
+  if (!nut || !lignes.length) return;
+  const dec = v => v < 10 ? (v < 1 ? 2 : 1) : 0;
+  $('top-titre').textContent = code === 'kcal' ? "D'où viennent les calories" : `D'où vient : ${nut.nom.replace(/^dont /, '')}`;
+  $('top-info').textContent = `${fmt(total, dec(total))} ${nut.unite} dans ce repas`
+    + (nut.ar ? ` · ${fmt(total / nut.ar * 100)} % des apports de référence` : '')
+    + (sansDonnee > 0 ? ` · ${sansDonnee} aliment${sansDonnee > 1 ? 's' : ''} sans donnée` : '');
+  $('top-liste').innerHTML = lignes.map(l => {
+    const part = total > 0 ? l.valeur / total * 100 : 0;
+    return `<div class="top-ligne"><span>${el(l.nom)}</span>
+      <span class="val">${fmt(l.valeur, dec(l.valeur))} ${nut.unite}<small>${fmt(part)} %</small></span>
+      <span class="barre"><i style="width:${part}%"></i></span>
+      <span class="sec">${l.libelle_portion && !l.libelle_portion.endsWith(' g') ? el(l.libelle_portion) + ' · ' : ''}${fmt(l.grammes)} g</span></div>`;
+  }).join('');
+  $('voile').hidden = false;
+  $('feuille-top').hidden = false;
+  history.pushState({ vue: 'top' }, '');
+}
+
+function fermerTop() {
+  $('voile').hidden = true;
+  $('feuille-top').hidden = true;
 }
 
 function ouvrirFeuilleRepas({ alimentId, journalId = null, grammes = null, libelle = null, remplacer = false }) {
@@ -376,7 +427,7 @@ function ouvrirFeuilleRepas({ alimentId, journalId = null, grammes = null, libel
       else {
         N.ajouter(etat.date, etat.repas, alimentId, g, libelle);
         rechercheRepas.vider();
-        celebrer(etat.repas === 'beuverie' ? 'sante' : 'croc');
+        celebrerAjout(alimentId);
       }
       afficherRepas();
     },
@@ -718,6 +769,7 @@ function retourArriere() {
   if (!$('scan').hidden) { $('scan').dispatchEvent(new Event('fermer')); return; }
   if (!$('feuille-activite').hidden) { fermerFeuilleActivite(); return; }
   if (!$('feuille-export').hidden) { fermerExport(); return; }
+  if (!$('feuille-top').hidden) { fermerTop(); return; }
   if (!$('feuille').hidden) { fermerFeuille(); return; }
   if (!$('page-aliment').hidden) { fermerAlimentPerso(); return; }
   if (!$('page-recette').hidden) { fermerRecette(); return; }

@@ -407,3 +407,14 @@ export function importerRecettes(donnees) {
   }
   return { importees, manquants: [...manquants] };
 }
+
+// ---------- D'où vient un nutriment dans un repas ----------
+export function contributeurs(date, repas, code) {
+  const nut = un('SELECT code, nom, unite, ar FROM nutriment WHERE code = ?', [code]);
+  const lignes = tous(`SELECT j.id, COALESCE(a.nom_court, a.nom) AS nom, j.grammes, j.libelle_portion, SUM(an.valeur * j.grammes / 100) AS valeur
+    FROM journal j JOIN aliment a ON a.id = j.aliment_id
+    JOIN aliment_nutriment an ON an.aliment_id = a.id JOIN nutriment n ON n.id = an.nutriment_id AND n.code = ?
+    WHERE j.date = ? AND j.repas = ? GROUP BY j.id ORDER BY valeur DESC`, [code, date, repas]);
+  const nItems = un('SELECT COUNT(*) AS n FROM journal WHERE date = ? AND repas = ?', [date, repas]).n;
+  return { nut, lignes, total: lignes.reduce((s, l) => s + l.valeur, 0), sansDonnee: nItems - lignes.length };
+}

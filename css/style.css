@@ -412,3 +412,18 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .export-liste .champ span small { color: var(--doux); margin-left: 4px; }
 .btn:disabled { opacity: .45; }
 .vignettes { grid-template-columns: minmax(0, 1fr); }
+
+/* ---------- Lot 5 ---------- */
+.fete-texte.long { white-space: normal; width: 300px; text-align: center; font-size: 22px; line-height: 1.2; bottom: -40px; }
+.fete-scene.lent { animation-delay: 2.3s; }
+.cliquable { cursor: pointer; border-radius: 8px; }
+.cliquable:active { background: var(--terre-clair); }
+.macros-repas .macro.cliquable b::after, .micro.cliquable .val::after { content: " ›"; color: var(--terre); font-weight: 600; }
+#repas-kcal.cliquable { text-decoration: underline dotted; text-underline-offset: 3px; }
+.top-liste { max-height: 50vh; overflow-y: auto; margin-top: 6px; }
+.top-ligne { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; padding: 8px 0; border-bottom: 1px solid var(--ligne); font-size: 15px; }
+.top-ligne .val { font-variant-numeric: tabular-nums; font-weight: 650; }
+.top-ligne .val small { color: var(--doux); font-weight: 500; margin-left: 4px; }
+.top-ligne .barre { grid-column: 1 / -1; height: 5px; border-radius: 3px; background: var(--ligne); overflow: hidden; }
+.top-ligne .barre i { display: block; height: 100%; background: var(--terre); border-radius: 3px; }
+.top-ligne .sec { grid-column: 1 / -1; font-size: 12.5px; color: var(--doux); }

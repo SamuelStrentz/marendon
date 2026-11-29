@@ -15,6 +15,7 @@ export function lireProfil() {
     p[cle] = NUM.includes(cle) ? (valeur === '' || valeur == null ? null : Number(valeur)) : valeur;
   }
   p.avec_tef = p.avec_tef === '1';
+  p.chambreur = p.chambreur === '1';
   return p;
 }
 
