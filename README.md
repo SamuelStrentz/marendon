@@ -1,6 +1,6 @@
-# Lo Marendon!
+# Macroc
 
-Le « marendon », c'est le casse-croûte aux champs en franco-provençal.
+Les macros… et le croc dans la tartine.
 
 PWA perso de suivi des calories, macros et micronutriments, sans IA et 100 % hors ligne.
 

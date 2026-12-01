@@ -15,7 +15,7 @@ const sommeMacros = MACROS.map(c => `COALESCE(SUM(a.${c} * j.grammes / 100), 0) 
 
 // ---------- Journal ----------
 export function itemsRepas(date, repas) {
-  return tous(`SELECT j.id, j.grammes, j.libelle_portion, a.id AS aliment_id, a.nom, a.nom_court, a.source, a.marque, a.alcool * j.grammes / 100 AS alcool,
+  return tous(`SELECT j.id, j.grammes, j.libelle_portion, a.id AS aliment_id, a.nom, a.nom_court, a.source, a.marque, a.par_portion, a.alcool * j.grammes / 100 AS alcool,
       a.kcal * j.grammes / 100 AS kcal, a.proteines * j.grammes / 100 AS proteines,
       a.glucides * j.grammes / 100 AS glucides, a.lipides * j.grammes / 100 AS lipides
     FROM journal j JOIN aliment a ON a.id = j.aliment_id
@@ -83,19 +83,26 @@ export function micros(date, repas = null) {
 }
 
 // ---------- Recherche ----------
-export function rechercher(texte, toutCiqual = false, exclure = 0) {
+// Recherche en deux temps : le catalogue (simplifié, tes aliments, Burger King…), puis le reste de la table Ciqual
+export function rechercher(texte, exclure = 0) {
   const mots = normaliser(texte).split(/\s+/).filter(m => m.length > 0);
-  if (!mots.length) return [];
+  if (!mots.length) return { principaux: [], ciqual: [] };
   const bitMois = 1 << new Date().getMonth();
   const conds = mots.map(() => 'nom_recherche LIKE ?').join(' AND ');
   const params = mots.map(m => `%${m}%`);
-  return tous(`SELECT id, nom, nom_court, kcal, saison, source, marque, famille
+  const principaux = tous(`SELECT id, nom, nom_court, kcal, saison, source, marque, famille, groupe, par_portion
     FROM aliment
-    WHERE kcal IS NOT NULL AND id <> ? AND (visible = 1 OR (? AND source = 'ciqual')) AND ${conds}
+    WHERE kcal IS NOT NULL AND id <> ? AND visible = 1 AND ${conds}
     ORDER BY favori DESC, (source = 'recette') DESC, (source = 'off') DESC, (nom_court IS NOT NULL) DESC,
       (instr(nom_recherche, ?) = 1) DESC, ((saison & ?) <> 0) DESC,
-      length(COALESCE(nom_court, nom)) LIMIT 50`,
-    [exclure, toutCiqual ? 1 : 0, ...params, mots[0], bitMois]);
+      length(COALESCE(nom_court, nom)) LIMIT 40`,
+    [exclure, ...params, mots[0], bitMois]);
+  const ciqual = tous(`SELECT id, nom, nom_court, kcal, saison, source, marque, famille, par_portion
+    FROM aliment
+    WHERE kcal IS NOT NULL AND visible = 0 AND source = 'ciqual' AND ${conds}
+    ORDER BY (instr(nom_recherche, ?) = 1) DESC, length(nom) LIMIT 40`,
+    [...params, mots[0]]);
+  return { principaux, ciqual };
 }
 
 export function recents(repas) {
@@ -181,7 +188,7 @@ export function listeRecettes() {
 export function lireRecette(id) {
   const r = un(`SELECT a.id, a.nom, r.portions, r.poids_cuit FROM recette r JOIN aliment a ON a.id = r.aliment_id WHERE a.id = ?`, [id]);
   if (!r) return null;
-  r.ingredients = tous(`SELECT ri.aliment_id AS alimentId, ri.grammes, COALESCE(a.nom_court, a.nom) AS nom,
+  r.ingredients = tous(`SELECT ri.aliment_id AS alimentId, ri.grammes, COALESCE(a.nom_court, a.nom) AS nom, a.par_portion,
       a.kcal, a.proteines, a.glucides, a.lipides
     FROM recette_ingredient ri JOIN aliment a ON a.id = ri.aliment_id WHERE ri.recette_id = ? ORDER BY ri.ordre`, [id]);
   return r;
@@ -321,7 +328,7 @@ export function supprimerAlimentPerso(id) {
 
 // ---------- Partage de recettes ----------
 // Format autonome : chaque ingrédient Ciqual est désigné par son code, les autres embarquent leurs valeurs.
-export const FORMAT_RECETTES = 'lo-marendon/recettes';
+export const FORMAT_RECETTES = 'lo-marendon/recettes';   // identifiant historique, gardé pour la compatibilité des partages
 
 function valeursAliment(id) {
   return Object.fromEntries(tous(`SELECT n.code, an.valeur FROM aliment_nutriment an JOIN nutriment n ON n.id = an.nutriment_id
@@ -342,7 +349,8 @@ export function exporterRecettes(ids) {
       if (a.source === 'ciqual') ref.code = a.code_source;
       else if (a.source === 'recette') ajouter(a.id);          // la sous-recette part avec
       else {
-        if (a.source === 'off') ref.code = a.code_source;
+        if (a.source === 'off' || a.source === 'bk') ref.code = a.code_source;
+        if (a.par_portion) ref.par_portion = 1;
         ref.marque = a.marque;
         ref.plaisir = a.plaisir ? 1 : 0;
         ref.valeurs = valeursAliment(a.id);
@@ -360,10 +368,10 @@ export function exporterRecettes(ids) {
 function creerAlimentImporte(ref) {
   const v = ref.valeurs || {};
   const macros = ['kcal', 'proteines', 'glucides', 'sucres', 'lipides', 'ags', 'fibres', 'sel', 'alcool'];
-  executer(`INSERT INTO aliment(nom, nom_court, nom_recherche, source, code_source, marque, famille, visible, plaisir, date_maj, ${macros.join(',')})
-    VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ${macros.map(() => '?').join(',')})`,
+  executer(`INSERT INTO aliment(nom, nom_court, nom_recherche, source, code_source, marque, famille, visible, plaisir, par_portion, date_maj, ${macros.join(',')})
+    VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ${macros.map(() => '?').join(',')})`,
     [ref.nom, ref.nom, normaliser(`${ref.nom} ${ref.marque ?? ''}`), ref.source, ref.code ?? null, ref.marque ?? null,
-     ref.source === 'off' ? 'Produits scannés' : 'Mes aliments', ref.plaisir ? 1 : 0, dateIso(new Date()),
+     ref.source === 'off' ? 'Produits scannés' : 'Mes aliments', ref.plaisir ? 1 : 0, ref.par_portion ? 1 : 0, dateIso(new Date()),
      ...macros.map(c => v[c] ?? (c === 'alcool' ? 0 : null))]);
   const id = dernierId();
   for (const [code, valeur] of Object.entries(v)) {
@@ -380,7 +388,7 @@ function nomLibre(nom) {
 }
 
 export function importerRecettes(donnees) {
-  if (donnees?.format !== FORMAT_RECETTES || !Array.isArray(donnees.recettes)) throw new Error("Ce fichier n'est pas un partage de recettes Lo Marendon!");
+  if (donnees?.format !== FORMAT_RECETTES || !Array.isArray(donnees.recettes)) throw new Error("Ce fichier n'est pas un partage de recettes Macroc");
   const parNom = {};          // recettes créées par cet import (pour les sous-recettes)
   const importees = [];
   const manquants = new Set();
@@ -391,6 +399,7 @@ export function importerRecettes(donnees) {
       let id = null;
       if (ref.source === 'ciqual') id = un("SELECT id FROM aliment WHERE source = 'ciqual' AND code_source = ?", [String(ref.code)])?.id;
       else if (ref.source === 'recette') id = parNom[ref.nom] ?? un("SELECT id FROM aliment WHERE source = 'recette' AND visible = 1 AND nom = ?", [ref.nom])?.id;
+      else if (ref.source === 'bk' && ref.code) id = un("SELECT id FROM aliment WHERE source = 'bk' AND code_source = ?", [String(ref.code)])?.id ?? creerAlimentImporte({ ...ref, source: 'perso', code: null });
       else if (ref.source === 'off' && ref.code) id = un("SELECT id FROM aliment WHERE source = 'off' AND code_source = ?", [String(ref.code)])?.id ?? creerAlimentImporte(ref);
       else if (ref.nom) id = un("SELECT id FROM aliment WHERE source = 'perso' AND visible = 1 AND lower(nom) = lower(?)", [ref.nom])?.id ?? creerAlimentImporte({ ...ref, source: 'perso' });
       const g = Number(ing.grammes);
@@ -409,12 +418,16 @@ export function importerRecettes(donnees) {
 }
 
 // ---------- D'où vient un nutriment dans un repas ----------
+// repas = null : toute la journée (repas comptés seulement)
 export function contributeurs(date, repas, code) {
   const nut = un('SELECT code, nom, unite, ar FROM nutriment WHERE code = ?', [code]);
-  const lignes = tous(`SELECT j.id, COALESCE(a.nom_court, a.nom) AS nom, j.grammes, j.libelle_portion, SUM(an.valeur * j.grammes / 100) AS valeur
+  const repasVises = repas ? [repas] : Object.entries(etatsRepas(date)).filter(([, v]) => v).map(([k]) => k);
+  if (!repasVises.length) return { nut, lignes: [], total: 0, sansDonnee: 0 };
+  const filtre = `j.date = ? AND j.repas IN (${repasVises.map(() => '?').join(',')})`;
+  const lignes = tous(`SELECT j.id, j.repas, COALESCE(a.nom_court, a.nom) AS nom, j.grammes, j.libelle_portion, a.par_portion, SUM(an.valeur * j.grammes / 100) AS valeur
     FROM journal j JOIN aliment a ON a.id = j.aliment_id
     JOIN aliment_nutriment an ON an.aliment_id = a.id JOIN nutriment n ON n.id = an.nutriment_id AND n.code = ?
-    WHERE j.date = ? AND j.repas = ? GROUP BY j.id ORDER BY valeur DESC`, [code, date, repas]);
-  const nItems = un('SELECT COUNT(*) AS n FROM journal WHERE date = ? AND repas = ?', [date, repas]).n;
+    WHERE ${filtre} GROUP BY j.id ORDER BY valeur DESC`, [code, date, ...repasVises]);
+  const nItems = un(`SELECT COUNT(*) AS n FROM journal j WHERE ${filtre}`, [date, ...repasVises]).n;
   return { nut, lignes, total: lignes.reduce((s, l) => s + l.valeur, 0), sansDonnee: nItems - lignes.length };
 }

@@ -415,7 +415,7 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 
 /* ---------- Lot 5 ---------- */
 .fete-texte.long { white-space: normal; width: 300px; text-align: center; font-size: 22px; line-height: 1.2; bottom: -40px; }
-.fete-scene.lent { animation-delay: 2.3s; }
+.fete-scene.lent { animation-delay: 4.2s; }
 .cliquable { cursor: pointer; border-radius: 8px; }
 .cliquable:active { background: var(--terre-clair); }
 .macros-repas .macro.cliquable b::after, .micro.cliquable .val::after { content: " ›"; color: var(--terre); font-weight: 600; }
@@ -435,3 +435,9 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .pastille-n.orange { background: #E08A1E; }
 .pastille-n.rouge { background: var(--rouge); }
 .couverture .pastille-n { margin: 0 2px 0 4px; }
+
+/* ---------- Lot 7 ---------- */
+.cliquable-kcal { text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
+.macros .macro.cliquable b::after { content: " ›"; color: var(--terre); font-weight: 600; }
+.micro.cliquable .val::after { content: " ›"; color: var(--terre); font-weight: 600; }
+.badge.bk { background: #FBE9DC; color: #B4501F; }

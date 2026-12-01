@@ -1,5 +1,5 @@
 // Petite fête à chaque ajout : la tartine se fait croquer, ou deux verres trinquent pour la beuverie.
-const PHRASES = ['Miam !', 'Croc !', "Bon app' !", 'Et hop !', 'Dans le marendon !', 'Régale-toi !'];
+const PHRASES = ['Miam !', 'Croc !', "Bon app' !", 'Et hop !', 'Macroc !', 'Régale-toi !'];
 const SANTE = ['Santé !', 'Tchin !', 'À la tienne !'];
 // Mode chambreur (activable dans le profil) : pour les ajouts gras ou sucrés et les gros dépassements
 const CHAMBRE = ['Alors, on se fait plaisir mon petit lardon ?', 'Arrête de bouffer sac à merde !',
@@ -77,5 +77,5 @@ export function celebrer(type = 'croc') {
   zone.firstElementChild.classList.toggle('lent', type === 'chambre');
   zone.hidden = false;
   navigator.vibrate?.(type === 'sante' ? [20, 60, 20] : [15, 120, 15, 80, 15]);
-  minuteur = setTimeout(() => { zone.hidden = true; zone.innerHTML = ''; }, type === 'chambre' ? 2700 : 1550);
+  minuteur = setTimeout(() => { zone.hidden = true; zone.innerHTML = ''; }, type === 'chambre' ? 4600 : 1550);
 }

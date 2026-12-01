@@ -116,7 +116,14 @@ function initAccueil() {
     }
     ouvrirRepas(v.dataset.repas);
   });
-  $('micros-jour-bloc').addEventListener('toggle', () => { if ($('micros-jour-bloc').open) afficherMicros($('micros-jour'), N.micros(etat.date)); });
+  $('micros-jour-bloc').addEventListener('toggle', () => { if ($('micros-jour-bloc').open) afficherMicros($('micros-jour'), N.micros(etat.date), true); });
+  // Accueil : d'où viennent les calories, macros et micros de la journée
+  for (const zone of [$('macros-jour'), $('micros-jour'), $('bilan-sous')]) {
+    zone.addEventListener('click', e => {
+      const c = e.target.closest('[data-code]');
+      if (c) ouvrirTop(c.dataset.code, null);
+    });
+  }
 }
 
 function changerJour(delta) {
@@ -169,7 +176,7 @@ function afficherAccueil() {
     $('total-kcal').textContent = fmt(Math.abs(reste));
     $('total-unite').textContent = reste >= 0 ? 'kcal restantes' : 'kcal en trop';
     $('bilan-total').classList.toggle('depasse', reste < 0);
-    $('bilan-sous').innerHTML = `<b>${fmt(jour.kcal)}</b> consommées sur <b>${fmt(p.objectif)}</b>`;
+    $('bilan-sous').innerHTML = `<span class="${jour.kcal > 0 ? 'cliquable-kcal' : ''}" data-code="kcal"><b>${fmt(jour.kcal)}</b> consommées</span> sur <b>${fmt(p.objectif)}</b>`;
     if (p.ajuste) $('bilan-sous').innerHTML += `<span class="ajuste">${p.sport ? `objectif ajusté : +${fmt(p.sport)} kcal d'activité` : 'jour sans activité saisie'}</span>`;
     jauge($('jauge-kcal'), $('jauge-depasse'), jour.kcal, p.objectif);
   } else {
@@ -179,7 +186,7 @@ function afficherAccueil() {
     $('bilan-sous').innerHTML = '<button class="lien" data-aller-profil>Compléter mon profil pour avoir un objectif →</button>';
     jauge($('jauge-kcal'), $('jauge-depasse'), 0, 1);
   }
-  $('macros-jour').innerHTML = macrosHtml(jour, p);
+  $('macros-jour').innerHTML = macrosHtml(jour, p, true, true);
 
   $('vignettes').innerHTML = N.REPAS.map(r => {
     const t = parRepas[r.cle];
@@ -192,7 +199,7 @@ function afficherAccueil() {
       <span class="pastille" role="switch" aria-checked="${actifs[r.cle]}" aria-label="Compter ${r.nom} dans le total"></span>
     </button>`;
   }).join('');
-  if ($('micros-jour-bloc').open) afficherMicros($('micros-jour'), N.micros(etat.date));
+  if ($('micros-jour-bloc').open) afficherMicros($('micros-jour'), N.micros(etat.date), true);
   afficherActivites();
   afficherRecos();
 }
@@ -258,11 +265,12 @@ function afficherMicros(zone, { lignes, nItems, nScannes }, cliquable = false) {
 function badges(a) {
   return (a.source === 'recette' ? '<span class="badge recette">recette</span>' : '')
     + (a.source === 'perso' ? '<span class="badge perso">perso</span>' : '')
+    + (a.source === 'bk' ? '<span class="badge bk">BK</span>' : '')
     + (a.source === 'off' ? '<span class="badge off">scanné</span>' : '')
     + (N.deSaison(a.saison) ? '<span class="badge saison">de saison</span>' : '');
 }
 
-function brancherRecherche({ champ, tout, zone, masquer, exclure = () => 0, surChoix }) {
+function brancherRecherche({ champ, zone, masquer, exclure = () => 0, surChoix }) {
   zone.addEventListener('click', e => {
     const c = e.target.closest('[data-creer]');
     if (c) ouvrirAlimentPerso({ nom: champ.value.trim(), ensuite: id => { champ.value = ''; lancer(); surChoix(id, true); } });
@@ -273,18 +281,19 @@ function brancherRecherche({ champ, tout, zone, masquer, exclure = () => 0, surC
     masquer.forEach(e => { e.hidden = !!q; });
     zone.hidden = !q;
     if (!q) return;
-    const res = N.rechercher(q, tout.checked, exclure());
-    zone.innerHTML = res.length ? res.map(a => `
+    const { principaux, ciqual } = N.rechercher(q, exclure());
+    const ligne = a => `
       <button class="ligne" data-aliment="${a.id}">
         <span class="txt"><span class="nom">${el(a.nom_court || a.nom)}${badges(a)}</span>
-          <span class="sec">${el(a.source === 'off' ? (a.marque || 'Open Food Facts') : a.source === 'recette' ? 'Mes recettes' : a.source === 'perso' ? (a.marque || 'Mes aliments') : (a.nom_court ? a.nom : a.famille || ''))}</span></span>
-        <span class="droite">${fmt(a.kcal)}<small>kcal/100 g</small></span>
-      </button>`).join('')
-      : `<p class="vide-liste">Aucun résultat${tout.checked ? '' : ' dans le catalogue.<br>Coche « Toute la table Ciqual » pour chercher plus large'}.</p>`;
+          <span class="sec">${el(a.source === 'off' ? (a.marque || 'Open Food Facts') : a.source === 'recette' ? 'Mes recettes' : a.source === 'perso' ? (a.marque || 'Mes aliments') : a.source === 'bk' ? `Burger King · ${a.groupe}` : (a.nom_court ? a.nom : a.famille || ''))}</span></span>
+        <span class="droite">${fmt(a.kcal)}<small>${a.par_portion ? 'kcal/portion' : 'kcal/100 g'}</small></span>
+      </button>`;
+    zone.innerHTML = (principaux.length ? principaux.map(ligne).join('') : '')
+      + (ciqual.length ? `<h3 class="sous-titre">Aussi dans Ciqual</h3>${ciqual.map(ligne).join('')}` : '')
+      + (!principaux.length && !ciqual.length ? '<p class="vide-liste">Aucun résultat.</p>' : '');
     zone.innerHTML += `<button class="ligne creer" data-creer><span class="txt"><span class="nom">＋ Créer l'aliment « ${el(q)} »</span><span class="sec">Avec les valeurs de l'emballage ou de ta recette</span></span></button>`;
   };
   champ.addEventListener('input', () => { clearTimeout(minuteur); minuteur = setTimeout(lancer, 120); });
-  tout.addEventListener('change', lancer);
   zone.addEventListener('click', e => {
     const l = e.target.closest('[data-aliment]');
     if (l) surChoix(+l.dataset.aliment);
@@ -298,7 +307,7 @@ let rechercheRepas;
 function initRepas() {
   $('page-repas').querySelector('[data-fermer]').onclick = () => history.back();
   rechercheRepas = brancherRecherche({
-    champ: $('recherche'), tout: $('tout-ciqual'), zone: $('resultats-recherche'), masquer: [$('repas-vue')],
+    champ: $('recherche'), zone: $('resultats-recherche'), masquer: [$('repas-vue')],
     surChoix: (id, remplacer = false) => ouvrirFeuilleRepas({ alimentId: id, remplacer }),
   });
   $('recents').addEventListener('click', e => {
@@ -331,7 +340,6 @@ function initRepas() {
 function ouvrirRepas(cle) {
   etat.repas = cle;
   rechercheRepas.vider();
-  $('tout-ciqual').checked = false;
   $('micros-repas-bloc').open = false;
   $('page-repas').hidden = false;
   $('page-repas').querySelector('.page-contenu').scrollTop = 0;
@@ -391,7 +399,7 @@ function afficherRepas() {
   $('repas-items').innerHTML = items.length ? items.map(i => `
     <button class="ligne ajoute" data-journal="${i.id}" data-aliment="${i.aliment_id}" data-g="${i.grammes}" data-lib="${el(i.libelle_portion ?? '')}">
       <span class="txt"><span class="nom">${el(i.nom_court || i.nom)}${i.source === 'recette' ? '<span class="badge recette">recette</span>' : ''}</span>
-        <span class="sec">${i.libelle_portion && !i.libelle_portion.endsWith(' g') ? el(i.libelle_portion) + ' · ' : ''}${fmt(i.grammes)} g · P ${fmt(i.proteines)} · G ${fmt(i.glucides)} · L ${fmt(i.lipides)}</span></span>
+        <span class="sec">${i.par_portion ? `${fmt(i.grammes / 100, 2)} portion${i.grammes > 100 ? 's' : ''} · ` : (i.libelle_portion && !i.libelle_portion.endsWith(' g') ? el(i.libelle_portion) + ' · ' : '') + fmt(i.grammes) + ' g · '}P ${fmt(i.proteines)} · G ${fmt(i.glucides)} · L ${fmt(i.lipides)}</span></span>
       <span class="droite">${fmt(i.kcal)}<small>kcal</small></span>
     </button>`).join('') : `<p class="vide-liste">${sugg.length ? 'Choisis dans les classiques plus bas, cherche ou scanne.' : 'Cherche un aliment ou scanne un produit.'}</p>`;
   $('micros-repas-bloc').hidden = !items.length;
@@ -413,12 +421,13 @@ function celebrerAjout(alimentId) {
 }
 
 // ================= D'où vient ce nutriment ? =================
-function ouvrirTop(code) {
-  const { nut, lignes, total, sansDonnee } = N.contributeurs(etat.date, etat.repas, code);
+// repas = null : depuis l'accueil, toute la journée
+function ouvrirTop(code, repas = etat.repas) {
+  const { nut, lignes, total, sansDonnee } = N.contributeurs(etat.date, repas, code);
   if (!nut || !lignes.length) return;
   const dec = v => v < 10 ? (v < 1 ? 2 : 1) : 0;
   $('top-titre').textContent = code === 'kcal' ? "D'où viennent les calories" : `D'où vient : ${nut.nom.replace(/^dont /, '')}`;
-  $('top-info').textContent = `${fmt(total, dec(total))} ${nut.unite} dans ce repas`
+  $('top-info').textContent = `${fmt(total, dec(total))} ${nut.unite} ${repas ? 'dans ce repas' : 'sur la journée'}`
     + (nut.ar ? ` · ${fmt(total / nut.ar * 100)} % des apports de référence` : '')
     + (sansDonnee > 0 ? ` · ${sansDonnee} aliment${sansDonnee > 1 ? 's' : ''} sans donnée` : '');
   $('top-liste').innerHTML = lignes.map(l => {
@@ -426,7 +435,7 @@ function ouvrirTop(code) {
     return `<div class="top-ligne"><span>${el(l.nom)}</span>
       <span class="val">${fmt(l.valeur, dec(l.valeur))} ${nut.unite}<small>${fmt(part)} %</small></span>
       <span class="barre"><i style="width:${part}%"></i></span>
-      <span class="sec">${l.libelle_portion && !l.libelle_portion.endsWith(' g') ? el(l.libelle_portion) + ' · ' : ''}${fmt(l.grammes)} g</span></div>`;
+      <span class="sec">${repas ? '' : `${N.REPAS.find(r => r.cle === l.repas)?.nom} · `}${l.par_portion ? `${fmt(l.grammes / 100, 2)} portion${l.grammes > 100 ? 's' : ''}` : `${l.libelle_portion && !l.libelle_portion.endsWith(' g') ? el(l.libelle_portion) + ' · ' : ''}${fmt(l.grammes)} g`}</span></div>`;
   }).join('');
   $('voile').hidden = false;
   $('feuille-top').hidden = false;
@@ -489,7 +498,7 @@ function initRecettes() {
   });
   $('page-recette').querySelector('[data-fermer]').onclick = () => history.back();
   rechercheRecette = brancherRecherche({
-    champ: $('rec-recherche'), tout: $('rec-tout'), zone: $('rec-resultats'), masquer: [$('recette-ingredients')],
+    champ: $('rec-recherche'), zone: $('rec-resultats'), masquer: [$('recette-ingredients')],
     exclure: () => etat.recette?.id ?? 0,
     surChoix: (id, remplacer = false) => ouvrirFeuilleIngredient(id, null, remplacer),
   });
@@ -553,11 +562,11 @@ async function partagerRecettes() {
   const json = JSON.stringify(donnees, null, 1);
   history.back();
   // Partage Android (WhatsApp, mail…) si possible, sinon téléchargement
-  const candidats = [new File([json], `${base}.marendon.json`, { type: 'application/json' }), new File([json], `${base}.marendon.txt`, { type: 'text/plain' })];
+  const candidats = [new File([json], `${base}.macroc.json`, { type: 'application/json' }), new File([json], `${base}.macroc.txt`, { type: 'text/plain' })];
   const fichier = candidats.find(f => navigator.canShare?.({ files: [f] }));
   if (fichier) {
     try {
-      await navigator.share({ files: [fichier], title: 'Recettes Lo Marendon!', text: `${noms.join(', ')} — à importer dans Lo Marendon! (écran Recettes → Importer)` });
+      await navigator.share({ files: [fichier], title: 'Recettes Macroc', text: `${noms.join(', ')} — à importer dans Macroc (écran Recettes → Importer)` });
       return;
     } catch (e) {
       if (e.name === 'AbortError') return;
@@ -601,7 +610,6 @@ function ouvrirRecette(id) {
   $('recette-cuit').value = etat.recette.poids_cuit ?? '';
   $('recette-supprimer').hidden = !id;
   rechercheRecette.vider();
-  $('rec-tout').checked = false;
   $('page-recette').hidden = false;
   $('page-recette').querySelector('.page-contenu').scrollTop = 0;
   history.pushState({ vue: 'recette' }, '');
@@ -614,7 +622,7 @@ function afficherIngredients() {
   $('recette-ingredients').innerHTML = r.ingredients.length ? r.ingredients.map((i, k) => `
     <button class="ligne ajoute" data-index="${k}" data-aliment="${i.alimentId}">
       <span class="txt"><span class="nom">${el(i.nom)}</span>
-        <span class="sec">${fmt(i.grammes)} g · P ${fmt(i.proteines * i.grammes / 100)} · G ${fmt(i.glucides * i.grammes / 100)} · L ${fmt(i.lipides * i.grammes / 100)}</span></span>
+        <span class="sec">${i.par_portion ? `${fmt(i.grammes / 100, 2)} portion${i.grammes > 100 ? 's' : ''}` : `${fmt(i.grammes)} g`} · P ${fmt(i.proteines * i.grammes / 100)} · G ${fmt(i.glucides * i.grammes / 100)} · L ${fmt(i.lipides * i.grammes / 100)}</span></span>
       <span class="droite">${fmt(i.kcal * i.grammes / 100)}<small>kcal</small></span>
     </button>`).join('') : '<p class="vide-liste">Ajoute les ingrédients avec leur poids cru, comme tu les pèses.</p>';
   afficherTotauxRecette();
@@ -643,7 +651,7 @@ function ouvrirFeuilleIngredient(alimentId, index, remplacer = false) {
       if (existant) existant.grammes = g;
       else {
         const a = N.aliment(alimentId);
-        etat.recette.ingredients.push({ alimentId, grammes: g, nom: a.nom_court || a.nom, kcal: a.kcal, proteines: a.proteines, glucides: a.glucides, lipides: a.lipides });
+        etat.recette.ingredients.push({ alimentId, grammes: g, nom: a.nom_court || a.nom, par_portion: a.par_portion, kcal: a.kcal, proteines: a.proteines, glucides: a.glucides, lipides: a.lipides });
         rechercheRecette.vider();
       }
       etat.recette.modifie = true;
@@ -718,7 +726,7 @@ function modeFeuille(part, valeur) {
   etat.feuille.part = part;
   $('feuille-grammes').value = Math.round(valeur * 100) / 100;
   $('feuille-grammes').step = part ? '0.5' : '1';
-  $('feuille-unite').textContent = part ? (valeur > 1 ? 'parts' : 'part') : 'g';
+  $('feuille-unite').textContent = part ? (valeur > 1 ? 'parts' : 'part') : 'g';   // ajusté dans calculFeuille
   [...$('feuille-portions').children].forEach((b, k) => b.classList.toggle('choisie', etat.feuille.portions[k] === part));
   calculFeuille();
 }
@@ -734,9 +742,9 @@ function ouvrirFeuille({ alimentId, grammes = null, libelle = null, remplacer = 
   const a = N.aliment(alimentId);
   if (!a) return;
   const portions = N.portions(alimentId);
-  etat.feuille = { aliment: a, part: null, portions: [null, ...portions], onValider, onSupprimer };
+  etat.feuille = { aliment: a, part: null, portions: a.par_portion ? portions : [null, ...portions], onValider, onSupprimer };
   $('feuille-nom').textContent = a.nom_court || a.nom;
-  $('feuille-info').innerHTML = el(`Pour 100 g : ${fmt(a.kcal)} kcal · P ${fmt(a.proteines, 1)} · G ${fmt(a.glucides, 1)} · L ${fmt(a.lipides, 1)}`
+  $('feuille-info').innerHTML = el(`${a.par_portion ? 'Par portion' : 'Pour 100 g'} : ${fmt(a.kcal)} kcal · P ${fmt(a.proteines, 1)} · G ${fmt(a.glucides, 1)} · L ${fmt(a.lipides, 1)}`
     + ((a.source === 'off' || a.source === 'perso') && a.marque ? ` · ${a.marque}` : ''))
     + (a.source === 'perso' ? ' · <button class="lien petit" id="feuille-modifier-aliment">modifier</button>' : '');
   if (a.source === 'perso') $('feuille-modifier-aliment').onclick = () => {
@@ -744,7 +752,7 @@ function ouvrirFeuille({ alimentId, grammes = null, libelle = null, remplacer = 
     ouvrirAlimentPerso({ id: a.id, remplacer: true, ensuite: () => ouvrirFeuille({ alimentId, grammes: g, libelle: l, bouton, onValider, onSupprimer, remplacer: true }) });
   };
   $('feuille-portions').innerHTML = etat.feuille.portions.map((p, k) => p
-    ? `<button data-i="${k}">${el(p.libelle)}${p.libelle.endsWith(' g') ? '' : `<small>${fmt(p.grammes)} g</small>`}</button>`
+    ? `<button data-i="${k}">${el(p.libelle)}${p.libelle.endsWith(' g') || a.par_portion ? '' : `<small>${fmt(p.grammes)} g</small>`}</button>`
     : `<button data-i="${k}">En grammes</button>`).join('');
   $('feuille-valider').textContent = bouton;
   $('feuille-supprimer').hidden = !onSupprimer;
@@ -758,6 +766,7 @@ function ouvrirFeuille({ alimentId, grammes = null, libelle = null, remplacer = 
     part = portions.find(p => p.libelle === lib) ?? null;
     if (part) valeur = m ? parseFloat(m[1].replace(/\s/g, '').replace(',', '.')) : (grammes ? grammes / part.grammes : 1);
   } else if (grammes == null && portions[0]) { part = portions[0]; valeur = 1; }
+  if (a.par_portion && !part) { part = portions[0]; valeur = (grammes ?? part.grammes) / part.grammes; }
   if (part && Math.abs(valeur * part.grammes - (grammes ?? valeur * part.grammes)) > 1) { part = null; valeur = grammes; }
 
   $('voile').hidden = false;
@@ -771,8 +780,9 @@ function calculFeuille() {
   const { grammes: g } = quantiteFeuille();
   const p = etat.feuille.part;
   const v = parseFloat($('feuille-grammes').value) || 0;
-  if (p) $('feuille-unite').textContent = v > 1 ? 'parts' : 'part';
-  $('feuille-equiv').textContent = p ? `${libellePortions(v, p.libelle)} = ${fmt(g)} g` : '';
+  const parPortion = etat.feuille.aliment.par_portion;
+  if (p) $('feuille-unite').textContent = parPortion ? (v > 1 ? 'portions' : 'portion') : (v > 1 ? 'parts' : 'part');
+  $('feuille-equiv').textContent = p ? (parPortion ? `${fmt(v, 2)} × ${etat.feuille.aliment.nom_court || etat.feuille.aliment.nom}` : `${libellePortions(v, p.libelle)} = ${fmt(g)} g`) : '';
   const a = etat.feuille.aliment;
   const val = c => (a[c] ?? 0) * g / 100;
   $('feuille-calcul').innerHTML = `<div><b>${fmt(val('kcal'))}</b><span>kcal</span></div><div><b>${fmt(val('proteines'), 1)}</b><span>protéines</span></div>
@@ -979,7 +989,7 @@ function initDonnees() {
     const url = URL.createObjectURL(db.exporter());
     const a = document.createElement('a');
     a.href = url;
-    a.download = `marendon-${dateIso(new Date())}.db`;
+    a.download = `macroc-${dateIso(new Date())}.db`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
   };

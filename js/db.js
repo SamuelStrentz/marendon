@@ -1,6 +1,6 @@
 // Base SQLite (sql.js) gardée en mémoire et sauvegardée dans IndexedDB après chaque modification.
-const IDB_NOM = 'marendon';
-const VERSION_BASE = 4;   // à augmenter quand data/base.db change
+const IDB_NOM = 'marendon';   // nom historique : ne pas changer, sinon les données déjà saisies seraient perdues
+const VERSION_BASE = 5;   // à augmenter quand data/base.db change
 const IDB_STORE = 'fichiers';
 const CLE_DB = 'base';
 
@@ -115,15 +115,36 @@ async function mettreAJourBase() {
     // 2. Données de référence
     db.exec('DELETE FROM nutriment');
     inserer('nutriment', lire('SELECT * FROM nutriment'));
+    // 2a. Ciqual : mêmes identifiants d'une version à l'autre
     const cols = lire("SELECT name FROM pragma_table_info('aliment') WHERE name NOT IN ('favori')").map(l => l.name);
     const st = db.prepare(`INSERT INTO aliment(${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})
       ON CONFLICT(id) DO UPDATE SET ${cols.filter(c => c !== 'id').map(c => `${c} = excluded.${c}`).join(', ')}`);
-    for (const l of lire(`SELECT ${cols.join(',')} FROM aliment`)) st.run(cols.map(c => l[c]));
+    for (const l of lire(`SELECT ${cols.join(',')} FROM aliment WHERE source = 'ciqual'`)) st.run(cols.map(c => l[c]));
     st.free();
     db.exec("DELETE FROM aliment_nutriment WHERE aliment_id IN (SELECT id FROM aliment WHERE source = 'ciqual')");
-    inserer('aliment_nutriment', lire('SELECT * FROM aliment_nutriment'));
+    inserer('aliment_nutriment', lire("SELECT * FROM aliment_nutriment WHERE aliment_id IN (SELECT id FROM aliment WHERE source = 'ciqual')"));
     db.exec("DELETE FROM portion WHERE aliment_id IN (SELECT id FROM aliment WHERE source = 'ciqual')");
-    inserer('portion', lire('SELECT aliment_id, libelle, grammes, ordre FROM portion'));
+    inserer('portion', lire("SELECT aliment_id, libelle, grammes, ordre FROM portion WHERE aliment_id IN (SELECT id FROM aliment WHERE source = 'ciqual')"));
+
+    // 2b. Autres référentiels (Burger King…) : retrouvés par leur code, car leurs identifiants
+    // peuvent déjà être pris chez toi par tes produits scannés, aliments perso ou recettes
+    const sansId = cols.filter(c => c !== 'id');
+    for (const l of lire(`SELECT ${cols.join(',')} FROM aliment WHERE source NOT IN ('ciqual', 'off', 'perso', 'recette')`)) {
+      let local = un('SELECT id FROM aliment WHERE source = ? AND code_source = ?', [l.source, l.code_source])?.id;
+      if (local) db.run(`UPDATE aliment SET ${sansId.map(c => `${c} = ?`).join(', ')} WHERE id = ?`, [...sansId.map(c => l[c]), local]);
+      else {
+        db.run(`INSERT INTO aliment(${sansId.join(',')}) VALUES (${sansId.map(() => '?').join(',')})`, sansId.map(c => l[c]));
+        local = un('SELECT last_insert_rowid() AS id').id;
+      }
+      db.run('DELETE FROM aliment_nutriment WHERE aliment_id = ?', [local]);
+      for (const n of lire(`SELECT nutriment_id, valeur, qualif FROM aliment_nutriment WHERE aliment_id = ${l.id}`)) {
+        db.run('INSERT INTO aliment_nutriment(aliment_id, nutriment_id, valeur, qualif) VALUES (?, ?, ?, ?)', [local, n.nutriment_id, n.valeur, n.qualif]);
+      }
+      db.run('DELETE FROM portion WHERE aliment_id = ?', [local]);
+      for (const p of lire(`SELECT libelle, grammes, ordre FROM portion WHERE aliment_id = ${l.id}`)) {
+        db.run('INSERT INTO portion(aliment_id, libelle, grammes, ordre) VALUES (?, ?, ?, ?)', [local, p.libelle, p.grammes, p.ordre]);
+      }
+    }
     db.exec('DELETE FROM suggestion');
     inserer('suggestion', lire('SELECT * FROM suggestion'));
     db.exec('DELETE FROM meta');
@@ -148,7 +169,7 @@ export async function importer(fichier) {
   const tables = test.exec("SELECT name FROM sqlite_master WHERE type='table'")[0]?.values.flat() ?? [];
   if (!['aliment', 'journal', 'profil'].every(t => tables.includes(t))) {
     test.close();
-    throw new Error("Ce fichier n'est pas une base Lo Marendon!");
+    throw new Error("Ce fichier n'est pas une base Macroc");
   }
   db.close();
   db = test;
