@@ -6,6 +6,12 @@ import { initStats, afficherStats } from './stats.js';
 import { fmt, el, dateIso, libelleJour, toast } from './util.js';
 import { ouvrirScan } from './scan.js';
 import { celebrer } from './anim.js';
+import * as sync from './sync.js';
+import { store } from './store.js';
+
+const VERSION_APPLI = '8 (synchro Firebase)';
+const FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
+let fbUser = null, signOutFn = null;
 
 const $ = id => document.getElementById(id);
 const NB_ECRANS = 4;
@@ -43,6 +49,12 @@ async function demarrer() {
   initAlimentPerso();
   initPesee();
   initDonnees();
+  sync.surDistant(rafraichirTout);
+  window.addEventListener('macroc-erreur', e => toast('Synchro : ' + e.detail));
+  const config = await chargerConfig();
+  if (config) { sync.attendre(); startFirebase(config); }
+  afficherCompte();
+  $('version-appli').textContent = 'Macroc version ' + VERSION_APPLI;
   $('bandeau-logo').onclick = () => { if (!etat.repas && $('page-recette').hidden) allerA(ACCUEIL); };
   window.addEventListener('popstate', retourArriere);
   document.addEventListener('visibilitychange', () => {
@@ -56,6 +68,70 @@ async function demarrer() {
     });
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
+}
+
+// ================= Compte Google et synchronisation =================
+async function chargerConfig() {
+  // js/firebase-config.js n'est pas livré avec l'appli : absent ou à null = mode local
+  try {
+    const { firebaseConfig } = await import('./firebase-config.js');
+    if (firebaseConfig && typeof firebaseConfig === 'object' && firebaseConfig.apiKey && firebaseConfig.projectId) return firebaseConfig;
+  } catch { /* fichier absent */ }
+  return null;
+}
+
+async function startFirebase(firebaseConfig) {
+  try {
+    const [appM, authM, fs] = await Promise.all([
+      import(FIREBASE_SDK + 'firebase-app.js'), import(FIREBASE_SDK + 'firebase-auth.js'), import(FIREBASE_SDK + 'firebase-firestore.js'),
+    ]);
+    const app = appM.initializeApp(firebaseConfig);
+    const fdb = fs.initializeFirestore(app, { localCache: fs.persistentLocalCache({ tabManager: fs.persistentMultipleTabManager() }), ignoreUndefinedProperties: true });
+    const auth = authM.getAuth(app);
+    authM.getRedirectResult(auth).catch((e) => { $('login-err').textContent = e.message; });
+    $('login-btn').onclick = async () => {
+      const p = new authM.GoogleAuthProvider();
+      p.setCustomParameters({ prompt: 'select_account' });
+      try { await authM.signInWithPopup(auth, p); } catch (e) {
+        if (/popup/.test(e.code || '')) authM.signInWithRedirect(auth, p); else $('login-err').textContent = e.message;
+      }
+    };
+    signOutFn = () => authM.signOut(auth).then(() => location.reload());
+    authM.onAuthStateChanged(auth, (u) => {
+      if (u) {
+        if (fbUser?.uid !== u.uid) { fbUser = u; sync.demarrer(store.firebase(fs, fdb, ['macroc_users', u.uid]), u.uid); }
+        $('login').hidden = true;
+      } else { fbUser = null; $('login').hidden = false; }
+      afficherCompte();
+    });
+  } catch (e) {
+    console.error(e);
+    if (localStorage.getItem('macroc.migration')) {
+      // Déjà synchronisé sur ce téléphone : on continue avec la base locale, la synchro reprendra à la prochaine ouverture
+      toast('Synchro indisponible (pas de réseau ?) : tes saisies partiront à la prochaine ouverture');
+      return;
+    }
+    $('login').hidden = false;
+    $('login-btn').hidden = true;
+    $('login-err').textContent = "Impossible de charger Firebase (pas de réseau ?). Relance l'appli une fois connecté.";
+  }
+}
+
+function afficherCompte() {
+  const fb = sync.mode() === 'firebase';
+  $('compte').innerHTML = fb
+    ? `<p class="aide">☁️ <b>Synchronisé</b>${fbUser?.email ? ' · ' + fbUser.email.replace(/[<>&]/g, '') : ''}<br>Une copie reste sur le téléphone pour marcher hors ligne.</p>`
+    : '<p class="aide">Tout est stocké sur ton téléphone. Exporte la base de temps en temps pour la sauvegarder.</p>';
+  $('btn-deconnexion').hidden = !(fb && fbUser);
+}
+
+// Données reçues d'un autre appareil : on redessine ce qui est affiché
+function rafraichirTout() {
+  rafraichirProfil();
+  afficherAccueil();
+  if (etat.repas) afficherRepas();
+  if ($('page-recette').hidden) afficherListeRecettes();
+  if (etat.ecran === STATS) afficherStats();
 }
 
 // ================= Navigation : recettes ← accueil → profil =================
@@ -984,21 +1060,37 @@ function initPesee() {
 }
 
 // ================= Export / import =================
+function telecharger(blob, nom) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = nom;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
 function initDonnees() {
-  $('btn-export').onclick = () => {
-    const url = URL.createObjectURL(db.exporter());
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `macroc-${dateIso(new Date())}.db`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 2000);
-  };
+  $('btn-export').onclick = () => telecharger(db.exporter(), `macroc-${dateIso(new Date())}.db`);
+  $('btn-export-json').onclick = () => telecharger(new Blob([JSON.stringify(sync.exporterJson())], { type: 'application/json' }), `macroc-${dateIso(new Date())}.json`);
+  $('btn-deconnexion').onclick = () => { if (confirm('Se déconnecter de ce téléphone ?')) signOutFn?.(); };
   $('import-db').onchange = async e => {
     const f = e.target.files[0];
     if (!f) return;
+    if (/\.json$/i.test(f.name) || f.type === 'application/json') {
+      try {
+        const n = sync.importerJson(JSON.parse(await f.text()));
+        toast(`Sauvegarde ajoutée : ${n.jours} jour${n.jours > 1 ? 's' : ''}, ${n.aliments} aliment${n.aliments > 1 ? 's' : ''}`);
+        rafraichirTout();
+      } catch (err) {
+        toast(err.message);
+      }
+      e.target.value = '';
+      return;
+    }
     if (!confirm('Remplacer toutes les données actuelles par ce fichier ?')) { e.target.value = ''; return; }
     try {
       await db.importer(f);
+      await sync.apresRemplacement();
       toast('Base importée');
       setTimeout(() => location.reload(), 600);
     } catch (err) {

@@ -7,6 +7,7 @@ const CLE_DB = 'base';
 let SQL = null;
 let db = null;
 let minuteur = null;
+let surEcritureCb = null;
 
 function idb() {
   return new Promise((ok, ko) => {
@@ -51,6 +52,7 @@ export async function ouvrir(onEtape) {
     onEtape?.('Mise à jour de la base…');
     await mettreAJourBase();
   }
+  preparerSync();
   if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
   return db;
 }
@@ -69,6 +71,26 @@ export function un(sql, params = []) {
 export function executer(sql, params = []) {
   db.run(sql, params);
   sauver();
+  surEcritureCb?.(sql);
+}
+// Prévenu de chaque modification faite par l'appli (la synchro s'en sert pour savoir quoi envoyer)
+export function surEcriture(cb) { surEcritureCb = cb; }
+// Écriture directe, sans prévenir la synchro (données reçues du serveur)
+export function brut(sql, params = []) { db.run(sql, params); }
+export function transaction(fn) {
+  db.exec('BEGIN');
+  try { fn(); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; }
+  sauver();
+}
+
+// Clés stables pour la synchro : les identifiants numériques changent d'un téléphone à l'autre
+function preparerSync() {
+  const ajouter = (table, col) => {
+    if (!tous(`SELECT name FROM pragma_table_info('${table}') WHERE name = ?`, [col]).length) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} TEXT`);
+  };
+  ajouter('journal', 'uid');
+  ajouter('activite', 'uid');
+  ajouter('aliment', 'cle');
 }
 export function dernierId() {
   return un('SELECT last_insert_rowid() AS id').id;
@@ -173,5 +195,6 @@ export async function importer(fichier) {
   }
   db.close();
   db = test;
+  preparerSync();
   await sauverMaintenant();
 }

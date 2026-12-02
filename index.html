@@ -39,6 +39,14 @@
     </button>
   </header>
 
+  <div id="login" class="login" hidden>
+    <img src="icons/icon-192.png" alt="" width="96" height="96">
+    <h1>Macroc</h1>
+    <p>Tes repas, tes macros et tes micros, synchronisés avec ton compte.</p>
+    <button id="login-btn" class="btn">Se connecter avec Google</button>
+    <p id="login-err" class="err"></p>
+  </div>
+
   <div id="chargement" class="chargement">
     <img src="icons/icon-192.png" alt="" width="88" height="88">
     <h1 class="nom-appli">Macroc</h1>
@@ -167,12 +175,15 @@
 
         <details class="carte pliable donnees">
           <summary><span class="pli-titre">Données</span><span class="pli-resume">Sauvegarde</span></summary>
-          <p class="aide">Tout est stocké sur ton téléphone. Exporte la base de temps en temps pour la sauvegarder.</p>
+          <div id="compte"></div>
           <div class="boutons">
-            <button class="btn" id="btn-export">Exporter la base</button>
-            <label class="btn btn-clair">Importer une base<input type="file" id="import-db" accept=".db,.sqlite,application/octet-stream" hidden></label>
+            <button class="btn" id="btn-export">Exporter .db</button>
+            <button class="btn" id="btn-export-json">Exporter JSON</button>
+            <label class="btn btn-clair">Importer<input type="file" id="import-db" accept=".db,.sqlite,.json,application/json,application/octet-stream" hidden></label>
           </div>
-          <p class="source">Données nutritionnelles : Anses, table Ciqual 2025 · produits scannés : Open Food Facts (ODbL).</p>
+          <p class="aide">Importer un .db remplace tout. Importer une sauvegarde JSON ajoute seulement ce qui manque, sans doublon.</p>
+          <div class="boutons"><button class="btn btn-clair" id="btn-deconnexion" hidden>Se déconnecter</button></div>
+          <p class="source"><span id="version-appli"></span> · Données nutritionnelles : Anses, table Ciqual 2025 · produits scannés : Open Food Facts (ODbL).</p>
         </details>
       </section>
 
