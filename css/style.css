@@ -450,3 +450,28 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .login .btn { flex: none; padding: 14px 26px; }
 .login .err { color: #B3261E; font-size: 14px; min-height: 1.4em; }
 #compte .aide { margin-top: 0; }
+
+/* Envoi à Reflex */
+.btn-reflex { width: 100%; margin-top: 10px; gap: 8px; }
+.btn-reflex svg { width: 20px; height: 20px; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.vignette .envoye { color: var(--vert); font-weight: 600; }
+.reflex-contenu { padding-bottom: calc(var(--bas) + 96px); }
+.reflex-repas { background: var(--carte); border-radius: 14px; box-shadow: var(--ombre); margin-bottom: 8px; overflow: hidden; }
+.reflex-tete { display: flex; align-items: center; gap: 12px; padding: 12px 6px 12px 14px; }
+.reflex-tete .txt { flex: 1; min-width: 0; }
+.reflex-tete .nom { display: block; font-weight: 650; }
+.reflex-tete .sec { display: block; font-size: 13px; color: var(--doux); }
+.reflex-repas input[type=checkbox] { width: 22px; height: 22px; flex: none; accent-color: var(--terre); margin: 0; }
+.reflex-deplier { width: 40px; height: 40px; flex: none; display: grid; place-items: center; color: var(--doux); }
+.reflex-deplier svg { width: 20px; height: 20px; stroke: currentColor; stroke-width: 2; fill: none; transition: transform .2s; }
+.reflex-repas.ouvert .reflex-deplier svg { transform: rotate(180deg); }
+.reflex-items { border-top: 1px solid var(--ligne); padding: 4px 14px 8px 48px; }
+.reflex-item { display: flex; align-items: center; gap: 10px; padding: 7px 0; font-size: 15px; }
+.reflex-item input[type=checkbox] { width: 20px; height: 20px; }
+.reflex-item .txt { flex: 1; min-width: 0; }
+.reflex-item small { display: block; color: var(--doux); font-size: 12.5px; }
+.marque-reflex { display: inline-block; margin-top: 3px; font-size: 12.5px; font-weight: 600; color: var(--vert); }
+.marque-reflex.attente { color: var(--gluc); }
+.marque-reflex.refusee { color: var(--terre); }
+#reflex-plus { display: block; margin: 8px auto 0; }
+#reflex-info:empty { display: none; }

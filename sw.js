@@ -1,9 +1,9 @@
 // Cache hors ligne de l'application (la base de l'utilisateur vit dans IndexedDB, pas ici).
-const VERSION = 'macroc-lot8';
+const VERSION = 'macroc-lot9';
 const SDK = 'macroc-firebase-10.12.2';   // SDK Firebase gardé à part : il ne change pas avec l'appli
 const FICHIERS = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',
-  'js/app.js', 'js/anim.js', 'js/db.js', 'js/nutrition.js', 'js/profil.js', 'js/reco.js', 'js/scan.js', 'js/stats.js', 'js/store.js', 'js/sync.js', 'js/util.js',
+  'js/app.js', 'js/anim.js', 'js/db.js', 'js/nutrition.js', 'js/profil.js', 'js/reco.js', 'js/reflex.js', 'js/scan.js', 'js/stats.js', 'js/store.js', 'js/sync.js', 'js/util.js',
   'lib/sql-wasm.js', 'lib/sql-wasm.wasm', 'data/base.db',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
 ];

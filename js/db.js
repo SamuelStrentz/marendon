@@ -91,6 +91,10 @@ function preparerSync() {
   ajouter('journal', 'uid');
   ajouter('activite', 'uid');
   ajouter('aliment', 'cle');
+  // Repas envoyés à Reflex (marque gardée dans le document du jour)
+  db.exec(`CREATE TABLE IF NOT EXISTS envoi_reflex (
+    date TEXT NOT NULL, repas TEXT NOT NULL, demande TEXT, envoye TEXT, statut TEXT, items TEXT, maj TEXT,
+    PRIMARY KEY (date, repas))`);
 }
 export function dernierId() {
   return un('SELECT last_insert_rowid() AS id').id;

@@ -8,8 +8,9 @@ import { ouvrirScan } from './scan.js';
 import { celebrer } from './anim.js';
 import * as sync from './sync.js';
 import { store } from './store.js';
+import * as R from './reflex.js';
 
-const VERSION_APPLI = '8 (synchro Firebase)';
+const VERSION_APPLI = '9 (envoi à Reflex)';
 const FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
 let fbUser = null, signOutFn = null;
 
@@ -49,6 +50,7 @@ async function demarrer() {
   initAlimentPerso();
   initPesee();
   initDonnees();
+  initReflex();
   sync.surDistant(rafraichirTout);
   window.addEventListener('macroc-erreur', e => toast('Synchro : ' + e.detail));
   const config = await chargerConfig();
@@ -132,6 +134,7 @@ function rafraichirTout() {
   if (etat.repas) afficherRepas();
   if ($('page-recette').hidden) afficherListeRecettes();
   if (etat.ecran === STATS) afficherStats();
+  if (!$('page-reflex').hidden) afficherReflex();
 }
 
 // ================= Navigation : recettes ← accueil → profil =================
@@ -264,17 +267,20 @@ function afficherAccueil() {
   }
   $('macros-jour').innerHTML = macrosHtml(jour, p, true, true);
 
+  const envois = R.envoisDe([etat.date]);
   $('vignettes').innerHTML = N.REPAS.map(r => {
     const t = parRepas[r.cle];
+    const envoi = envois.get(etat.date + '|' + r.cle);
     const n = t?.n ?? 0;
     const detail = n ? `${n} élément${n > 1 ? 's' : ''} · P ${fmt(t.proteines)} · G ${fmt(t.glucides)} · L ${fmt(t.lipides)}` : (r.cle === 'beuverie' ? 'Aucune boisson' : 'Rien pour le moment');
     return `<button class="vignette ${r.cle}${actifs[r.cle] ? '' : ' eteinte'}" data-repas="${r.cle}">
       <span class="ico">${r.ico}</span>
-      <span class="txt"><span class="nom">${r.nom}</span><span class="detail">${actifs[r.cle] ? detail : 'Non compté dans le total'}</span></span>
+      <span class="txt"><span class="nom">${r.nom}</span><span class="detail">${envoi ? '<span class="envoye">✓ Reflex</span> · ' : ''}${actifs[r.cle] ? detail : 'Non compté dans le total'}</span></span>
       <span class="kcal">${fmt(t?.kcal ?? 0)} <small>kcal</small></span>
       <span class="pastille" role="switch" aria-checked="${actifs[r.cle]}" aria-label="Compter ${r.nom} dans le total"></span>
     </button>`;
   }).join('');
+  $('btn-reflex').hidden = sync.mode() !== 'firebase';
   if ($('micros-jour-bloc').open) afficherMicros($('micros-jour'), N.micros(etat.date), true);
   afficherActivites();
   afficherRecos();
@@ -880,6 +886,7 @@ function retourArriere() {
   if (!$('page-aliment').hidden) { fermerAlimentPerso(); return; }
   if (!$('page-recette').hidden) { fermerRecette(); return; }
   if (!$('page-repas').hidden) { fermerRepas(); return; }
+  if (!$('page-reflex').hidden) { fermerReflex(); return; }
 }
 
 // ================= Activités =================
@@ -1057,6 +1064,142 @@ function initPesee() {
     afficherStats();
     toast('Poids du jour enregistré');
   });
+}
+
+// ================= Envoi à Reflex =================
+const ICO_DEPLIER = '<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>';
+const reflex = { jours: 7, sel: new Map(), ouverts: new Set(), foyer: undefined, envoi: false };
+
+function datesReflex() {
+  const d = new Date();
+  return Array.from({ length: reflex.jours }, (_, k) => { const x = new Date(d); x.setDate(d.getDate() - k); return dateIso(x); });
+}
+
+function initReflex() {
+  $('btn-reflex').onclick = ouvrirReflex;
+  $('page-reflex').querySelector('[data-fermer]').onclick = () => history.back();
+  $('reflex-plus').onclick = () => { reflex.jours += 7; afficherReflex(); };
+  $('reflex-envoyer').onclick = envoyerReflex;
+  const liste = $('reflex-liste');
+  liste.addEventListener('click', e => {
+    const b = e.target.closest('[data-deplier]');
+    if (!b) return;
+    const k = b.dataset.deplier;
+    if (reflex.ouverts.has(k)) reflex.ouverts.delete(k); else reflex.ouverts.add(k);
+    afficherReflex();
+  });
+  liste.addEventListener('change', e => {
+    const c = e.target;
+    if (c.dataset.repas) {
+      // tout le repas
+      const uids = JSON.parse(c.dataset.uids);
+      if (c.checked) reflex.sel.set(c.dataset.repas, new Set(uids)); else reflex.sel.delete(c.dataset.repas);
+    } else if (c.dataset.item) {
+      const [k, uid] = c.dataset.item.split('#');
+      const set = reflex.sel.get(k) ?? new Set();
+      if (c.checked) set.add(uid); else set.delete(uid);
+      if (set.size) reflex.sel.set(k, set); else reflex.sel.delete(k);
+    }
+    afficherReflex();
+  });
+}
+
+async function ouvrirReflex() {
+  reflex.sel.clear(); reflex.ouverts.clear(); reflex.jours = 7; reflex.foyer = undefined;
+  $('page-reflex').hidden = false;
+  $('page-reflex').querySelector('.page-contenu').scrollTop = 0;
+  history.pushState({ vue: 'reflex' }, '');
+  afficherReflex();
+  const backend = sync.backendActif();
+  if (!backend?.lireDoc || !fbUser) { reflex.foyer = 'erreur'; afficherReflex(); return; }
+  try {
+    reflex.foyer = await R.lireFoyer(backend, fbUser.uid);
+  } catch (e) {
+    console.warn(e);
+    reflex.foyer = 'erreur';
+  }
+  afficherReflex();
+  if (reflex.foyer && reflex.foyer !== 'erreur') {
+    R.rafraichirStatuts(backend, reflex.foyer).then(change => { if (change && !$('page-reflex').hidden) afficherReflex(); }).catch(() => {});
+  }
+}
+
+function fermerReflex() {
+  $('page-reflex').hidden = true;
+  afficherAccueil();
+}
+
+function quantiteItem(i) {
+  if (i.par_portion) return `${fmt(i.grammes / 100, 2)} portion${i.grammes > 100 ? 's' : ''}`;
+  return (i.libelle_portion && !i.libelle_portion.endsWith(' g') ? i.libelle_portion + ' · ' : '') + fmt(i.grammes) + ' g';
+}
+
+function afficherReflex() {
+  const jours = R.repasDesJours(datesReflex());
+  const html = [];
+  for (const j of jours) {
+    if (!j.repas.length) continue;
+    html.push(`<h3 class="sous-titre">${el(libelleJour(j.date))}</h3>`);
+    for (const r of j.repas) {
+      const k = j.date + '|' + r.cle;
+      const sel = reflex.sel.get(k);
+      const uids = r.items.map(i => i.uid);
+      const tout = sel && uids.every(u => sel.has(u));
+      const kcal = r.items.reduce((s, i) => s + (i.kcal || 0), 0);
+      const e = r.envoi;
+      const envoyes = new Set(e ? JSON.parse(e.items || '[]') : []);
+      const nbEnv = uids.filter(u => envoyes.has(u)).length;
+      const partiel = e && nbEnv && nbEnv < uids.length ? ` (${nbEnv} sur ${uids.length})` : '';
+      const marque = e ? `<span class="marque-reflex ${el(e.statut || 'attente')}">Envoyé à Reflex le ${el(new Date(e.envoye).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }))}${partiel} · ${el(R.STATUTS[e.statut] ?? e.statut ?? 'en attente')}</span>` : '';
+      const ouvert = reflex.ouverts.has(k);
+      html.push(`<div class="reflex-repas${ouvert ? ' ouvert' : ''}">
+        <div class="reflex-tete">
+          <input type="checkbox" data-repas="${k}" data-uids='${JSON.stringify(uids)}' ${tout ? 'checked' : ''} ${sel && !tout ? 'data-partiel="1"' : ''} aria-label="Envoyer ${el(r.nom)}">
+          <span class="txt"><span class="nom">${el(r.nom)}</span><span class="sec">${r.items.length} aliment${r.items.length > 1 ? 's' : ''} · ${fmt(kcal)} kcal${sel && !tout ? ` · ${sel.size} coché${sel.size > 1 ? 's' : ''}` : ''}</span>${marque}</span>
+          <button class="reflex-deplier" data-deplier="${k}" aria-label="Choisir les aliments">${ICO_DEPLIER}</button>
+        </div>
+        ${ouvert ? `<div class="reflex-items">${r.items.map(i => `<label class="reflex-item">
+            <input type="checkbox" data-item="${k}#${i.uid}" ${sel?.has(i.uid) ? 'checked' : ''}>
+            <span class="txt">${el(i.nom_court || i.nom)}<small>${el(quantiteItem(i))}${i.source === 'recette' ? ' · envoyée en ingrédients' : ''}${envoyes.has(i.uid) ? ' · <b class="envoye">déjà envoyé</b>' : ''}</small></span>
+          </label>`).join('')}</div>` : ''}
+      </div>`);
+    }
+  }
+  $('reflex-liste').innerHTML = html.join('') || '<p class="aide">Rien de saisi sur ces jours.</p>';
+  $('reflex-liste').querySelectorAll('[data-partiel]').forEach(c => { c.indeterminate = true; });
+
+  const n = [...reflex.sel.values()].reduce((s, x) => s + x.size, 0);
+  const pret = reflex.foyer && reflex.foyer !== 'erreur';
+  $('reflex-info').textContent = reflex.foyer === undefined ? 'Recherche de ton foyer Reflex…'
+    : reflex.foyer === null ? 'Ouvre Reflex une première fois avec ce compte.'
+    : reflex.foyer === 'erreur' ? 'Impossible de joindre Reflex pour le moment (pas de réseau ?).'
+    : 'Coche les repas à sortir du stock. Touche la flèche pour choisir aliment par aliment ; une recette part en ingrédients.';
+  $('reflex-envoyer').disabled = !pret || !n || reflex.envoi;
+  $('reflex-envoyer').textContent = reflex.envoi ? 'Envoi…' : n ? `Envoyer à Reflex · ${n} aliment${n > 1 ? 's' : ''}` : 'Envoyer à Reflex';
+}
+
+async function envoyerReflex() {
+  const selection = [...reflex.sel].map(([k, set]) => { const [date, repas] = k.split('|'); return { date, repas, uids: [...set] }; })
+    .sort((a, b) => a.date.localeCompare(b.date) || N.REPAS.findIndex(r => r.cle === a.repas) - N.REPAS.findIndex(r => r.cle === b.repas));
+  if (!selection.length) return;
+  const envois = R.envoisDe([...new Set(selection.map(s => s.date))]);
+  const deja = selection.filter(s => envois.has(s.date + '|' + s.repas));
+  if (deja.length) {
+    const liste = deja.map(s => `${N.REPAS.find(r => r.cle === s.repas)?.nom} du ${new Date(s.date + 'T12:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}`).join(', ');
+    if (!confirm(`Déjà envoyé à Reflex : ${liste}\n\nLe renvoyer quand même ?`)) return;
+  }
+  reflex.envoi = true; afficherReflex();
+  try {
+    const r = await R.envoyer({ backend: sync.backendActif(), user: fbUser, foyer: reflex.foyer, selection });
+    reflex.sel.clear();
+    toast(r.horsLigne ? 'Envoi enregistré : il partira vers Reflex au retour du réseau (sans notification)'
+      : r.notif ? `Envoyé à Reflex · ${r.lignes} aliment${r.lignes > 1 ? 's' : ''}` : 'Envoyé à Reflex, sans notification');
+  } catch (e) {
+    console.error(e);
+    toast("Envoi impossible : " + (e.message || e));
+  }
+  reflex.envoi = false;
+  afficherReflex();
 }
 
 // ================= Export / import =================

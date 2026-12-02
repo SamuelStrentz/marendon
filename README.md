@@ -24,4 +24,7 @@ match /macroc_users/{uid}/{document=**} {
 }
 ```
 
-Modèle : `jours/{AAAA-MM-JJ}` (repas cochés, éléments consommés avec clé d'aliment, code Ciqual, EAN, nom et quantité ; activités ; mesures), `aliments/{clé}` (scannés, perso, recettes), `reglages/profil`.
+## Envoi à Reflex
+Accueil → « Envoyer des repas à Reflex » (mode synchronisé seulement) : on coche des repas, ou aliment par aliment ; une recette part en ingrédients au prorata. La demande est écrite dans `reflex_foyers/{foyer}/demandes/{id}` (foyer lu dans `reflex_users/{uid}`), le foyer est prévenu par le relais de notifications de Reflex, et le repas garde la marque « Envoyé à Reflex » avec l'état de la demande.
+
+Modèle : `jours/{AAAA-MM-JJ}` (repas cochés, éléments consommés avec clé d'aliment, code Ciqual, EAN, nom et quantité ; activités ; mesures ; marques d'envoi à Reflex), `aliments/{clé}` (scannés, perso, recettes), `reglages/profil`.

@@ -37,6 +37,24 @@ class FirebaseBackend {
     return Promise.all(envois);
   }
   stop() { this.unsubs.forEach((u) => u()); this.unsubs = []; }
+
+  // Accès ponctuels hors de macroc_users (lien avec Reflex), chemins complets depuis la racine
+  async lireDoc(chemin) {
+    const s = await this.fs.getDoc(this.fs.doc(this.db, ...chemin));
+    return s.exists() ? s.data() : null;
+  }
+  async lireCollection(chemin) {
+    const s = await this.fs.getDocs(this.fs.collection(this.db, ...chemin));
+    const r = [];
+    s.forEach((d) => r.push({ id: d.id, ...d.data() }));
+    return r;
+  }
+  // Crée un document à identifiant aléatoire ; `ecrit` se résout quand le serveur l'a reçu
+  creerDoc(chemin, data) {
+    const ref = this.fs.doc(this.fs.collection(this.db, ...chemin));
+    return { id: ref.id, ecrit: this.fs.setDoc(ref, data) };
+  }
+  supprimerDoc(chemin) { return this.fs.deleteDoc(this.fs.doc(this.db, ...chemin)); }
 }
 
 export const store = {

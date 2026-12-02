@@ -51,7 +51,7 @@ function colonnesAliment() {
   return colsAliment;
 }
 const CHAMPS = {
-  jours: ['date', 'repas', 'items', 'activites', 'mesures'],
+  jours: ['date', 'repas', 'items', 'activites', 'mesures', 'envoisReflex'],
   reglages: ['valeurs'],
 };
 const champs = (col) => (col === 'aliments' ? [...colonnesAliment(), 'nutriments', 'qualifs', 'portions', 'recette'] : CHAMPS[col]);
@@ -62,7 +62,7 @@ function projeter(col, data) {
 }
 
 // Donne une clé stable aux lignes qui n'en ont pas encore (une seule fois, gardée dans la base)
-function assignerCles() {
+export function assignerCles() {
   let n = 0;
   for (const t of ['journal', 'activite']) {
     for (const { id } of db.tous(`SELECT id FROM ${t} WHERE uid IS NULL`)) { db.brut(`UPDATE ${t} SET uid = ? WHERE id = ?`, [hex(), id]); n++; }
@@ -104,6 +104,12 @@ export function construire(cols = COLS) {
       jour(r.date).activites.push({ id: r.uid, type: r.type, duree_min: r.duree_min, distance_km: r.distance_km, kcal: r.kcal, kcal_saisi: r.kcal_saisi, ajout: r.ajout ?? null });
     }
     for (const r of db.tous('SELECT date, cle, valeur FROM mesure ORDER BY date, cle')) jour(r.date).mesures[r.cle] = r.valeur;
+    // Marques « envoyé à Reflex » : seulement quand il y en a, pour ne pas réécrire tous les jours
+    for (const r of db.tous('SELECT date, repas, demande, envoye, statut, items, maj FROM envoi_reflex ORDER BY date, repas')) {
+      const j = jour(r.date);
+      j.envoisReflex ??= {};
+      j.envoisReflex[r.repas] = { demande: r.demande, envoye: r.envoye, statut: r.statut, items: JSON.parse(r.items || '[]'), maj: r.maj ?? null };
+    }
     res.jours = jours;
   }
 
@@ -194,7 +200,7 @@ function appliquerJours(changes, supprimes) {
   const ecrire = (date, d) => {
     const anciensJ = new Map(db.tous('SELECT uid, id FROM journal WHERE date = ?', [date]).map((r) => [r.uid, r.id]));
     const anciensA = new Map(db.tous('SELECT uid, id FROM activite WHERE date = ?', [date]).map((r) => [r.uid, r.id]));
-    for (const t of ['journal', 'journee_repas', 'activite', 'mesure']) db.brut(`DELETE FROM ${t} WHERE date = ?`, [date]);
+    for (const t of ['journal', 'journee_repas', 'activite', 'mesure', 'envoi_reflex']) db.brut(`DELETE FROM ${t} WHERE date = ?`, [date]);
     ignores.delete('jours/' + date);
     if (!d) return;
     for (const it of d.items || []) {
@@ -209,6 +215,10 @@ function appliquerJours(changes, supprimes) {
         [anciensA.get(a.id) ?? null, a.id, date, a.type, a.duree_min ?? null, a.distance_km ?? null, a.kcal ?? null, a.kcal_saisi ? 1 : 0, a.ajout ?? null]);
     }
     for (const [cle, v] of Object.entries(d.mesures || {})) if (v != null) db.brut('INSERT INTO mesure(date, cle, valeur) VALUES (?, ?, ?)', [date, cle, v]);
+    for (const [repas, e] of Object.entries(d.envoisReflex || {})) {
+      if (e) db.brut('INSERT INTO envoi_reflex(date, repas, demande, envoye, statut, items, maj) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [date, repas, e.demande ?? null, e.envoye ?? null, e.statut ?? null, JSON.stringify(e.items || []), e.maj ?? null]);
+    }
   };
   for (const [date, d] of changes) ecrire(date, d);
   for (const date of supprimes) ecrire(date, null);
@@ -278,7 +288,7 @@ export function pousser() {
 
 function colsTouchees(sql) {
   const c = [];
-  if (/\b(journal|journee_repas|activite|mesure)\b/i.test(sql)) c.push('jours');
+  if (/\b(journal|journee_repas|activite|mesure|envoi_reflex)\b/i.test(sql)) c.push('jours');
   if (/\b(aliment|aliment_nutriment|portion|recette|recette_ingredient)\b/i.test(sql)) c.push('aliments', 'jours');
   if (/\bprofil\b/i.test(sql)) c.push('reglages');
   return c;
@@ -348,7 +358,7 @@ export function fusionner(base, ajout) {
       if (!b) { m.set(id, d); continue; }
       if (col === 'jours') {
         const union = (x = [], y = []) => { const ids = new Set(x.map((e) => e.id)); return [...x, ...y.filter((e) => !ids.has(e.id))]; };
-        m.set(id, { ...b, repas: { ...(d.repas || {}), ...(b.repas || {}) }, items: union(b.items, d.items), activites: union(b.activites, d.activites), mesures: { ...(d.mesures || {}), ...(b.mesures || {}) } });
+        m.set(id, { ...b, repas: { ...(d.repas || {}), ...(b.repas || {}) }, items: union(b.items, d.items), activites: union(b.activites, d.activites), mesures: { ...(d.mesures || {}), ...(b.mesures || {}) }, envoisReflex: (b.envoisReflex || d.envoisReflex) ? { ...(d.envoisReflex || {}), ...(b.envoisReflex || {}) } : undefined });
       } else if (col === 'reglages') {
         m.set(id, { ...b, valeurs: { ...(d.valeurs || {}), ...(b.valeurs || {}) } });
       }
@@ -362,6 +372,7 @@ export function fusionner(base, ajout) {
 export function surDistant(cb) { surDistantCb = cb; }
 export function mode() { return etat === 'local' ? 'local' : 'firebase'; }
 export function etatSync() { return etat; }
+export function backendActif() { return etat === 'local' ? null : backend; }
 
 // Firebase configuré : les modifications sont gardées de côté jusqu'à la connexion
 export function attendre() { if (etat === 'local') etat = 'attente'; }

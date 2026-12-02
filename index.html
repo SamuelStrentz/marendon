@@ -89,6 +89,9 @@
         </div>
 
         <div class="vignettes" id="vignettes"></div>
+        <button class="btn btn-clair btn-reflex" id="btn-reflex" hidden>
+          <svg viewBox="0 0 24 24"><path d="M4 12h12M12 6l6 6-6 6"/><path d="M20 5v14"/></svg>Envoyer des repas à Reflex
+        </button>
 
         <details class="bloc-micros" id="micros-jour-bloc">
           <summary>Micronutriments de la journée</summary>
@@ -266,6 +269,21 @@
         <div id="suggestions" hidden></div>
       </div>
     </div>
+  </section>
+
+  <!-- ===== Envoi à Reflex ===== -->
+  <section class="page" id="page-reflex" hidden>
+    <header class="page-entete">
+      <button class="btn-icone" data-fermer aria-label="Retour"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <div class="page-titre"><h2>Envoyer à Reflex</h2><span>Sortie de stock</span></div>
+      <span class="btn-icone"></span>
+    </header>
+    <div class="page-contenu reflex-contenu">
+      <p class="aide" id="reflex-info"></p>
+      <div id="reflex-liste"></div>
+      <button class="lien" id="reflex-plus">Voir plus de jours</button>
+    </div>
+    <div class="page-pied"><button class="btn" id="reflex-envoyer" disabled>Envoyer à Reflex</button></div>
   </section>
 
   <!-- ===== Éditeur de recette ===== -->
