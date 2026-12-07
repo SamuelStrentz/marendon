@@ -26,6 +26,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           path: appli
+          persist-credentials: false
 
       - name: Vérifier le jeton
         env:
@@ -60,12 +61,23 @@ jobs:
 
           git config --global user.name "isara-bot"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git clone --depth 1 "https://x-access-token:${ISARA_TOKEN}@github.com/${DEPOT}.git" isara \
-            || { echo "::error::Impossible d'ouvrir ${DEPOT} : vérifie le jeton (Contents : Read and write sur ce dépôt) ou la variable ISARA_DEPOT."; exit 1; }
+          git config --global --unset-all http.https://github.com/.extraheader 2>/dev/null || true
+          URL="https://x-access-token:${ISARA_TOKEN}@github.com/${DEPOT}.git"
+          git clone -q --depth 1 "$URL" isara \
+            || { echo "::error::Impossible d'ouvrir ${DEPOT}. Vérifie le nom du dépôt (variable ISARA_DEPOT) et que le jeton ISARA_TOKEN donne accès à ce dépôt."; exit 1; }
+          git -C isara config --unset-all http.https://github.com/.extraheader 2>/dev/null || true
+          BRANCHE=$(git -C isara symbolic-ref --short HEAD)
+
+          # Le jeton peut-il écrire dans Isara ? (contrôle sans rien envoyer)
+          if ! git -C isara push --dry-run -q "$URL" HEAD:refs/heads/isara-test-ecriture 2>/tmp/err; then
+            cat /tmp/err
+            echo "::error::Le jeton ISARA_TOKEN peut lire ${DEPOT} mais pas y écrire. Sur GitHub : ta photo → Settings → Developer settings → Fine-grained tokens → ton jeton → Edit → Repository permissions → Contents : choisis « Read and write » (et pas « Read-only »), vérifie que ${DEPOT} est bien dans la liste des dépôts, puis Update. Le secret n'a pas besoin d'être changé."
+            exit 1
+          fi
 
           for essai in 1 2 3 4 5; do
-            git -C isara fetch --depth 1 origin HEAD
-            git -C isara reset --hard FETCH_HEAD
+            git -C isara fetch -q --depth 1 origin HEAD
+            git -C isara reset -q --hard FETCH_HEAD
             node isara/scripts/integrer.mjs --isara isara --changelog appli/CHANGELOG.md \
               --appli "$APPLI" --source "$GITHUB_REPOSITORY" "${FICHIERS[@]}"
             git -C isara add -A data telechargements
@@ -74,9 +86,14 @@ jobs:
               exit 0
             fi
             git -C isara commit -q -m "${APPLI} : mise à jour depuis CHANGELOG.md (${GITHUB_REPOSITORY}@${GITHUB_SHA::7})"
-            if git -C isara push -q origin HEAD; then
+            if git -C isara push -q "$URL" HEAD:refs/heads/"$BRANCHE" 2>/tmp/err; then
               echo "Publié sur Isara."
               exit 0
+            fi
+            cat /tmp/err
+            if grep -qiE "403|denied|permission" /tmp/err; then
+              echo "::error::GitHub refuse l'écriture dans ${DEPOT} : le jeton n'a pas Contents « Read and write » sur ce dépôt."
+              exit 1
             fi
             echo "Isara a changé entre-temps, nouvel essai ($essai)…"
             sleep $((essai * 5))
