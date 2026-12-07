@@ -1,0 +1,85 @@
+# Publie automatiquement chaque nouvelle version de cette appli sur Isara.
+# Le même fichier sert pour toutes les applis : rien à modifier si
+#  - le dépôt d'Isara s'appelle « isara » et appartient au même compte ;
+#  - l'identifiant de l'appli dans Isara est le nom de ce dépôt (ex. dépôt « Macroc » → macroc).
+# Sinon, crée des variables dans Settings → Secrets and variables → Actions → Variables :
+#  ISARA_DEPOT  (ex. moncompte/isara)   ISARA_APPLI  (ex. oenoleptica)
+# Seul réglage obligatoire : le secret ISARA_TOKEN (voir le README d'Isara).
+
+name: Publier sur Isara
+
+on:
+  push:
+    branches: [main, master]
+    paths: [CHANGELOG.md, 'livrables/**']
+  workflow_dispatch:
+
+concurrency:
+  group: isara
+  cancel-in-progress: false
+
+jobs:
+  publier:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer cette appli
+        uses: actions/checkout@v4
+        with:
+          path: appli
+
+      - name: Vérifier le jeton
+        env:
+          ISARA_TOKEN: ${{ secrets.ISARA_TOKEN }}
+        run: |
+          if [ -z "$ISARA_TOKEN" ]; then
+            echo "::error::Le secret ISARA_TOKEN est absent de ce dépôt (Settings → Secrets and variables → Actions)."
+            exit 1
+          fi
+          if [ ! -f appli/CHANGELOG.md ]; then
+            echo "::error::Pas de CHANGELOG.md à la racine du dépôt."
+            exit 1
+          fi
+
+      - name: Publier
+        env:
+          ISARA_TOKEN: ${{ secrets.ISARA_TOKEN }}
+          ISARA_DEPOT: ${{ vars.ISARA_DEPOT }}
+          ISARA_APPLI: ${{ vars.ISARA_APPLI }}
+        run: |
+          set -e
+          DEPOT="${ISARA_DEPOT:-${GITHUB_REPOSITORY_OWNER}/isara}"
+          APPLI="${ISARA_APPLI:-${GITHUB_REPOSITORY#*/}}"
+          # APK / EXE éventuels déposés dans livrables/ (le numéro le plus élevé de chaque type)
+          FICHIERS=()
+          shopt -s nullglob nocaseglob
+          for ext in apk aab exe msi msix; do
+            dernier=$(printf '%s\n' appli/livrables/*.$ext | sort -V | tail -n 1)
+            [ -n "$dernier" ] && FICHIERS+=(--fichier "$dernier")
+          done
+          shopt -u nocaseglob
+
+          git config --global user.name "isara-bot"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git clone --depth 1 "https://x-access-token:${ISARA_TOKEN}@github.com/${DEPOT}.git" isara \
+            || { echo "::error::Impossible d'ouvrir ${DEPOT} : vérifie le jeton (Contents : Read and write sur ce dépôt) ou la variable ISARA_DEPOT."; exit 1; }
+
+          for essai in 1 2 3 4 5; do
+            git -C isara fetch --depth 1 origin HEAD
+            git -C isara reset --hard FETCH_HEAD
+            node isara/scripts/integrer.mjs --isara isara --changelog appli/CHANGELOG.md \
+              --appli "$APPLI" --source "$GITHUB_REPOSITORY" "${FICHIERS[@]}"
+            git -C isara add -A data telechargements
+            if git -C isara diff --cached --quiet; then
+              echo "Rien de nouveau à publier."
+              exit 0
+            fi
+            git -C isara commit -q -m "${APPLI} : mise à jour depuis CHANGELOG.md (${GITHUB_REPOSITORY}@${GITHUB_SHA::7})"
+            if git -C isara push -q origin HEAD; then
+              echo "Publié sur Isara."
+              exit 0
+            fi
+            echo "Isara a changé entre-temps, nouvel essai ($essai)…"
+            sleep $((essai * 5))
+          done
+          echo "::error::Échec de l'envoi vers Isara après 5 essais."
+          exit 1
