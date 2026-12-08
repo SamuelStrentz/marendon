@@ -1,9 +1,12 @@
 # Publie automatiquement chaque nouvelle version de cette appli sur Isara.
 # Le même fichier sert pour toutes les applis : rien à modifier si
-#  - le dépôt d'Isara s'appelle « isara » et appartient au même compte ;
+#  - Isara est le dépôt SamuelStrentz/isara (valable aussi depuis un autre compte GitHub) ;
 #  - l'identifiant de l'appli dans Isara est le nom de ce dépôt (ex. dépôt « Macroc » → macroc).
 # Sinon, crée des variables dans Settings → Secrets and variables → Actions → Variables :
 #  ISARA_DEPOT  (ex. moncompte/isara)   ISARA_APPLI  (ex. oenoleptica)
+#  ISARA_ICONE  (chemin du logo à utiliser, si le choix automatique ne convient pas)
+# Logo : le workflow cherche dans tout le dépôt un .png dont le nom contient « icon »
+# (à défaut « ic_launcher » ou « logo ») et prend le plus grand, hors icônes « maskable ».
 # Seul réglage obligatoire : le secret ISARA_TOKEN (voir le README d'Isara).
 
 name: Publier sur Isara
@@ -11,7 +14,7 @@ name: Publier sur Isara
 on:
   push:
     branches: [main, master]
-    paths: [CHANGELOG.md, 'livrables/**']
+    paths: [CHANGELOG.md, 'livrables/**', '**/*icon*.png', '**/*Icon*.png', '**/*ICON*.png']
   workflow_dispatch:
 
 concurrency:
@@ -41,14 +44,59 @@ jobs:
             exit 1
           fi
 
+      - name: Préparer la recherche du logo
+        run: |
+          cat > "$RUNNER_TEMP/icone.mjs" <<'FIN'
+          // Cherche le logo PNG de l'appli et le range dans Isara (icons/apps/<id>.png).
+          import fs from 'node:fs';
+          import path from 'node:path';
+          const [appli, isara, source, impose] = process.argv.slice(2);
+          const EXCLUS = new Set(['.git', 'node_modules', 'build', '.gradle', 'dist-electron', 'out', 'vendor', '.next', 'target']);
+          const fichiers = [];
+          (function parcourir(dossier) {
+            for (const e of fs.readdirSync(dossier, { withFileTypes: true })) {
+              const p = path.join(dossier, e.name);
+              if (e.isDirectory()) { if (!EXCLUS.has(e.name)) parcourir(p); }
+              else if (/\.png$/i.test(e.name)) fichiers.push(p);
+            }
+          })(appli);
+          const taillePng = f => { // largeur et hauteur lues dans l'en-tête PNG
+            const b = Buffer.alloc(24); const fd = fs.openSync(f, 'r'); fs.readSync(fd, b, 0, 24, 0); fs.closeSync(fd);
+            return b.toString('ascii', 12, 16) === 'IHDR' ? [b.readUInt32BE(16), b.readUInt32BE(20)] : [0, 0];
+          };
+          let choix = '';
+          if (impose) choix = path.join(appli, impose);
+          else {
+            for (const motif of [/icon/i, /ic_launcher/i, /logo/i]) {
+              const c = fichiers.filter(f => motif.test(path.basename(f)) && !/maskable|monochrome|foreground|background/i.test(path.basename(f)))
+                .map(f => { const [l, h] = taillePng(f); return { f, l, h, o: fs.statSync(f).size }; })
+                .filter(x => x.l >= 48 && Math.abs(x.l - x.h) <= x.l * 0.1 && x.o <= 1024 * 1024)
+                .sort((a, b) => (Math.min(b.l, 512) - Math.min(a.l, 512)) || (a.o - b.o));
+              if (c.length) { choix = c[0].f; break; }
+            }
+          }
+          if (!choix || !fs.existsSync(choix)) { console.log('Isara : aucun logo PNG trouvé, la première lettre reste affichée.'); process.exit(0); }
+          const json = path.join(isara, 'data', 'apps.json');
+          const d = JSON.parse(fs.readFileSync(json, 'utf8'));
+          const app = (d.apps || []).find(a => String(a.source || '').toLowerCase() === source.toLowerCase());
+          if (!app) { console.log("Isara : appli introuvable pour le logo."); process.exit(0); }
+          const rel = `icons/apps/${app.id}.png`, cible = path.join(isara, rel);
+          fs.mkdirSync(path.dirname(cible), { recursive: true });
+          const identique = fs.existsSync(cible) && fs.readFileSync(cible).equals(fs.readFileSync(choix));
+          if (!identique) fs.copyFileSync(choix, cible);
+          if (app.icone !== rel) { app.icone = rel; fs.writeFileSync(json, JSON.stringify(d, null, 2) + '\n'); }
+          console.log(`Isara : logo ${path.relative(appli, choix)} ${identique ? 'inchangé' : 'envoyé'}.`);
+          FIN
+
       - name: Publier
         env:
           ISARA_TOKEN: ${{ secrets.ISARA_TOKEN }}
           ISARA_DEPOT: ${{ vars.ISARA_DEPOT }}
           ISARA_APPLI: ${{ vars.ISARA_APPLI }}
+          ISARA_ICONE: ${{ vars.ISARA_ICONE }}
         run: |
           set -e
-          DEPOT="${ISARA_DEPOT:-${GITHUB_REPOSITORY_OWNER}/isara}"
+          DEPOT="${ISARA_DEPOT:-SamuelStrentz/isara}"
           APPLI="${ISARA_APPLI:-${GITHUB_REPOSITORY#*/}}"
           # APK / EXE éventuels déposés dans livrables/ (le numéro le plus élevé de chaque type)
           FICHIERS=()
@@ -80,7 +128,9 @@ jobs:
             git -C isara reset -q --hard FETCH_HEAD
             node isara/scripts/integrer.mjs --isara isara --changelog appli/CHANGELOG.md \
               --appli "$APPLI" --source "$GITHUB_REPOSITORY" "${FICHIERS[@]}"
+            node "$RUNNER_TEMP/icone.mjs" appli isara "$GITHUB_REPOSITORY" "$ISARA_ICONE"
             git -C isara add -A data telechargements
+            [ -d isara/icons/apps ] && git -C isara add -A icons/apps
             if git -C isara diff --cached --quiet; then
               echo "Rien de nouveau à publier."
               exit 0
