@@ -2,6 +2,7 @@
 // Ton bienveillant : on signale, on propose des aliments que tu manges déjà, on ne juge pas.
 import { tous, un } from './db.js';
 import { dateIso } from './util.js';
+import { JOUR_COMPTE } from './nutrition.js';
 
 export const JOURS_MINI = 3;
 const FENETRE = 14;
@@ -17,7 +18,7 @@ function joursComplets(aujourdhui) {
       COUNT(DISTINCT CASE WHEN j.repas <> 'beuverie' THEN j.repas END) AS nrepas
     FROM journal j JOIN aliment a ON a.id = j.aliment_id
     LEFT JOIN journee_repas jr ON jr.date = j.date AND jr.repas = j.repas
-    WHERE j.date BETWEEN ? AND ? AND COALESCE(jr.actif, 1) = 1
+    WHERE j.date BETWEEN ? AND ? AND COALESCE(jr.actif, 1) = 1 AND ${JOUR_COMPTE}
     GROUP BY j.date
     HAVING COUNT(DISTINCT CASE WHEN j.repas <> 'beuverie' THEN j.repas END) >= 2 AND SUM(a.kcal * j.grammes / 100) >= 800`, [dateIso(debut), dateIso(fin)]);
 }
@@ -45,7 +46,7 @@ function favorisRiches(code, seuil, dates) {
   return tous(`SELECT COALESCE(a.nom_court, a.nom) AS nom, COUNT(*) AS n
     FROM journal j JOIN aliment a ON a.id = j.aliment_id
     JOIN aliment_nutriment an ON an.aliment_id = a.id JOIN nutriment nu ON nu.id = an.nutriment_id AND nu.code = ?
-    WHERE j.date >= ? AND an.valeur >= ? AND an.valeur * 100 / MAX(a.kcal, 20) >= ?
+    WHERE j.date >= ? AND ${JOUR_COMPTE} AND an.valeur >= ? AND an.valeur * 100 / MAX(a.kcal, 20) >= ?
       AND (a.famille IN (${fams.map(() => '?').join(',')}) OR a.source IN ('off', 'perso'))
     GROUP BY a.id HAVING COUNT(*) >= 2 ORDER BY an.valeur / MAX(a.kcal, 20) DESC LIMIT 3`, [code, dates[0], seuil, DENSITE[code] ?? 0, ...fams]).map(x => x.nom);
 }
@@ -117,7 +118,7 @@ export function recommandations(aujourdhui, objectifDe) {
   // Alcool sur 7 jours, même quand la beuverie est décochée
   const d7 = new Date(aujourdhui + 'T12:00:00'); d7.setDate(d7.getDate() - 7);
   const alcool = un(`SELECT COALESCE(SUM(a.alcool * j.grammes / 100), 0) AS g, COUNT(DISTINCT CASE WHEN a.alcool > 0 THEN j.date END) AS jours
-    FROM journal j JOIN aliment a ON a.id = j.aliment_id WHERE j.date > ? AND j.date <= ?`, [dateIso(d7), aujourdhui]);
+    FROM journal j JOIN aliment a ON a.id = j.aliment_id WHERE j.date > ? AND j.date <= ? AND ${JOUR_COMPTE}`, [dateIso(d7), aujourdhui]);
   const verres = alcool.g / 10;
   if (verres > 10 || alcool.jours >= 5) liste.push({ niveau: 2, titre: 'Alcool sur 7 jours',
     texte: `Environ ${Math.round(verres)} verres standard sur ${alcool.jours} jour${alcool.jours > 1 ? 's' : ''}. Repères de Santé publique France : 10 verres maximum par semaine, 2 par jour, et des jours sans.` });

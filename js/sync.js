@@ -19,6 +19,7 @@ const CLE_SALE = 'macroc.sale';             // modifications faites sans synchro
 let backend = store.local();
 let etat = 'local';          // local | attente | actif
 let uidCompte = null;
+let foyerActuel = null;
 let distant = vide();        // documents reçus de Firestore (bruts)
 let connu = vide();          // empreinte de ce que Firestore contient, par document
 let recu = {};               // collection → { serveur: bool }
@@ -43,6 +44,13 @@ export function cleAliment(a) {
   if (a.source === 'off') return 'ean:' + a.code_source;
   const code = String(a.code_source ?? a.id);
   return code.startsWith(a.source + ':') ? code : a.source + ':' + code;
+}
+
+// Code-barres d'un aliment : produit Open Food Facts, ou fiche créée après un scan inconnu
+export function eanDe(a) {
+  if (a.source === 'off' && a.code_source) return String(a.code_source);
+  if (a.source === 'perso' && /^\d{8,14}$/.test(a.code_source || '')) return String(a.code_source);
+  return null;
 }
 
 let colsAliment = null;
@@ -93,7 +101,7 @@ export function construire(cols = COLS) {
       jour(r.date).items.push({
         id: r.uid, repas: r.repas, aliment: cles.get(r.aliment_id), nom: r.nom_court || r.nom,
         ciqual: r.source === 'ciqual' ? String(r.code_source) : null,
-        ean: r.source === 'off' ? String(r.code_source) : null,
+        ean: eanDe(r),
         quantite: r.par_portion ? Math.round(r.grammes) / 100 : r.grammes,
         unite: r.par_portion ? 'portion' : 'g',
         grammes: r.grammes, libelle: r.libelle_portion ?? null, ajout: r.ajout ?? null,
@@ -105,10 +113,10 @@ export function construire(cols = COLS) {
     }
     for (const r of db.tous('SELECT date, cle, valeur FROM mesure ORDER BY date, cle')) jour(r.date).mesures[r.cle] = r.valeur;
     // Marques « envoyé à Reflex » : seulement quand il y en a, pour ne pas réécrire tous les jours
-    for (const r of db.tous('SELECT date, repas, demande, envoye, statut, items, maj FROM envoi_reflex ORDER BY date, repas')) {
+    for (const r of db.tous('SELECT date, repas, demande, envoye, statut, items, maj, pour FROM envoi_reflex ORDER BY date, repas')) {
       const j = jour(r.date);
       j.envoisReflex ??= {};
-      j.envoisReflex[r.repas] = { demande: r.demande, envoye: r.envoye, statut: r.statut, items: JSON.parse(r.items || '[]'), maj: r.maj ?? null };
+      j.envoisReflex[r.repas] = { demande: r.demande, envoye: r.envoye, statut: r.statut, items: JSON.parse(r.items || '[]'), maj: r.maj ?? null, ...(r.pour > 1 ? { pour: r.pour } : {}) };
     }
     res.jours = jours;
   }
@@ -216,8 +224,8 @@ function appliquerJours(changes, supprimes) {
     }
     for (const [cle, v] of Object.entries(d.mesures || {})) if (v != null) db.brut('INSERT INTO mesure(date, cle, valeur) VALUES (?, ?, ?)', [date, cle, v]);
     for (const [repas, e] of Object.entries(d.envoisReflex || {})) {
-      if (e) db.brut('INSERT INTO envoi_reflex(date, repas, demande, envoye, statut, items, maj) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        [date, repas, e.demande ?? null, e.envoye ?? null, e.statut ?? null, JSON.stringify(e.items || []), e.maj ?? null]);
+      if (e) db.brut('INSERT INTO envoi_reflex(date, repas, demande, envoye, statut, items, maj, pour) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [date, repas, e.demande ?? null, e.envoye ?? null, e.statut ?? null, JSON.stringify(e.items || []), e.maj ?? null, e.pour ?? null]);
     }
   };
   for (const [date, d] of changes) ecrire(date, d);
@@ -319,33 +327,46 @@ function recevoir(col, docs, meta) {
   if (remplacerLocal(cible, cols)) surDistantCb();
 }
 
+// Chemin Firestore avec lequel la base du téléphone a été synchronisée, par collection
+const cleChemin = (col) => 'macroc.chemin.' + col;
+const chemin = (col) => backend.chemin(col).join('/');
+
 function tenterDemarrage() {
   if (!COLS.every((c) => recu[c])) return;
-  const migre = localStorage.getItem(CLE_MIGRATION);
-  if (!migre) {
-    // Première connexion de ce téléphone : on attend la réponse du serveur, puis on fusionne sans doublon
-    if (!COLS.every((c) => recu[c].serveur)) return;
-    const local = construire();
-    remplacerLocal(fusionner(distant, local));
-    demarrerActif('tout');
-    localStorage.setItem(CLE_MIGRATION, uidCompte);
-  } else if (migre === uidCompte && localStorage.getItem(CLE_SALE)) {
-    // Des modifications ont été faites sans synchro : le téléphone a raison
-    demarrerActif('tout');
-  } else {
-    // Cache Firestore vide (stockage effacé ?) : on attend le serveur plutôt que de vider le téléphone
-    if (!COLS.every((c) => recu[c].serveur) && COLS.every((c) => !distant[c].size)) return;
-    remplacerLocal(distant);
-    demarrerActif();
+  // Compatibilité 0.8 / 0.9 : un seul repère pour tout le compte
+  if (localStorage.getItem(CLE_MIGRATION) === uidCompte) {
+    for (const c of COLS) if (!localStorage.getItem(cleChemin(c))) localStorage.setItem(cleChemin(c), ['macroc_users', uidCompte, c].join('/'));
   }
+  // Collections jamais synchronisées à cet endroit depuis ce téléphone : on fusionne sans doublon.
+  // Exception : les données d'un autre compte (changement de compte) ne sont pas mélangées.
+  const fusion = COLS.filter((c) => {
+    const avant = localStorage.getItem(cleChemin(c));
+    if (avant === chemin(c)) return false;
+    return !avant || avant.includes(uidCompte) || avant.startsWith('macroc_foyers/') || chemin(c).startsWith('macroc_foyers/');
+  });
+  const nouvelles = COLS.filter((c) => localStorage.getItem(cleChemin(c)) !== chemin(c));
+  if (nouvelles.some((c) => !recu[c].serveur)) return;   // il faut la réponse du serveur pour fusionner
+  const connues = COLS.filter((c) => !nouvelles.includes(c));
+  const sale = !!localStorage.getItem(CLE_SALE);
+  // Cache Firestore vide (stockage effacé ?) : on attend le serveur plutôt que de vider le téléphone
+  if (!sale && connues.length && connues.every((c) => !recu[c].serveur && !distant[c].size)) return;
+
+  const local = construire();
+  const cible = {};
+  for (const c of COLS) {
+    if (fusion.includes(c)) cible[c] = fusionner({ [c]: distant[c] }, { [c]: local[c] })[c];
+    else if (sale && connues.includes(c)) cible[c] = local[c];   // modifié sans synchro : le téléphone a raison
+    else cible[c] = distant[c];
+  }
+  remplacerLocal(cible);
+  for (const c of COLS) connu[c] = new Map([...distant[c]].map(([id, d]) => [id, stable(projeter(c, d))]));
+  etat = 'actif';
+  for (const c of COLS) if (fusion.includes(c) || (sale && connues.includes(c))) sales.add(c);
+  pousser();
+  for (const c of COLS) localStorage.setItem(cleChemin(c), chemin(c));
+  localStorage.setItem(CLE_MIGRATION, uidCompte);
   localStorage.removeItem(CLE_SALE);
   surDistantCb();
-}
-
-function demarrerActif(envoyer) {
-  for (const col of COLS) connu[col] = new Map([...distant[col]].map(([id, d]) => [id, stable(projeter(col, d))]));
-  etat = 'actif';
-  if (envoyer) { COLS.forEach((c) => sales.add(c)); pousser(); }
 }
 
 // Fusion sans doublon : `base` est prioritaire, `ajout` complète
@@ -373,14 +394,20 @@ export function surDistant(cb) { surDistantCb = cb; }
 export function mode() { return etat === 'local' ? 'local' : 'firebase'; }
 export function etatSync() { return etat; }
 export function backendActif() { return etat === 'local' ? null : backend; }
+export function foyer() { return foyerActuel; }
 
 // Firebase configuré : les modifications sont gardées de côté jusqu'à la connexion
 export function attendre() { if (etat === 'local') etat = 'attente'; }
 
-export function demarrer(b, uid) {
+// foyer : code du foyer Reflex. S'il est connu, le catalogue (aliments perso, produits scannés, recettes)
+// est partagé avec tout le foyer sous macroc_foyers/{foyer}/aliments.
+export function demarrer(b, uid, foyer = null) {
+  if (etat === 'actif') pousser();
   backend?.stop?.();
   backend = b;
   uidCompte = uid;
+  foyerActuel = foyer;
+  if (foyer) backend.definirChemin?.('aliments', ['macroc_foyers', foyer, 'aliments']);
   etat = 'attente';
   distant = vide(); connu = vide(); recu = {}; sales.clear(); ignores.clear();
   for (const col of COLS) backend.listen(col, (docs, meta) => recevoir(col, docs, meta));

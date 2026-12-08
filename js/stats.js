@@ -2,6 +2,7 @@
 import { tous, un } from './db.js';
 import { fmt, el, dateIso } from './util.js';
 import { MESURES } from './profil.js';
+import { JOUR_COMPTE } from './nutrition.js';
 
 const $ = id => document.getElementById(id);
 const C = { trait: '#C4573A', clair: '#E9B8A6', cible: '#6E8F3E', grille: '#EDE4DA', texte: '#8A7B72' };
@@ -183,7 +184,7 @@ function afficherApports() {
   const parJour = Object.fromEntries(tous(`SELECT j.date, SUM(a.kcal * j.grammes / 100) AS kcal, SUM(a.proteines * j.grammes / 100) AS prot,
       SUM(a.glucides * j.grammes / 100) AS gluc, SUM(a.lipides * j.grammes / 100) AS lip, SUM(COALESCE(a.fibres, 0) * j.grammes / 100) AS fibres
     FROM journal j JOIN aliment a ON a.id = j.aliment_id LEFT JOIN journee_repas jr ON jr.date = j.date AND jr.repas = j.repas
-    WHERE j.date >= ? AND COALESCE(jr.actif, 1) = 1 GROUP BY j.date`, [jours[0]]).map(l => [l.date, l]));
+    WHERE j.date >= ? AND COALESCE(jr.actif, 1) = 1 AND ${JOUR_COMPTE} GROUP BY j.date`, [jours[0]]).map(l => [l.date, l]));
 
   const items = jours.map(date => {
     const t = parJour[date];
@@ -219,7 +220,7 @@ function afficherApports() {
   const tousMicros = tous(`SELECT n.code, n.nom, n.ar, n.sens, n.mini, n.maxi, n.echelle, SUM(an.valeur * j.grammes / 100) / ? AS moy
     FROM journal j JOIN aliment_nutriment an ON an.aliment_id = j.aliment_id JOIN nutriment n ON n.id = an.nutriment_id
     LEFT JOIN journee_repas jr ON jr.date = j.date AND jr.repas = j.repas
-    WHERE j.date >= ? AND COALESCE(jr.actif, 1) = 1 AND (n.ar IS NOT NULL OR n.code = 'retinol') GROUP BY n.id`, [saisis.length, jours[0]]);
+    WHERE j.date >= ? AND COALESCE(jr.actif, 1) = 1 AND ${JOUR_COMPTE} AND (n.ar IS NOT NULL OR n.code = 'retinol') GROUP BY n.id`, [saisis.length, jours[0]]);
   const retinol = tousMicros.find(x => x.code === 'retinol')?.moy ?? 0;
   const kcalObj = saisis.map(d => contexte.objectifDuJour(d)?.objectif).filter(Boolean);
   const kcalMoy = kcalObj.length ? kcalObj.reduce((s, v) => s + v, 0) / kcalObj.length : null;

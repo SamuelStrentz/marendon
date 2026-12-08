@@ -3,10 +3,13 @@ import * as N from './nutrition.js';
 import { toast } from './util.js';
 
 const $ = id => document.getElementById(id);
-let flux = null, boucle = null, occupe = false, rappel = null;
+let flux = null, boucle = null, occupe = false, rappel = null, rappelInconnu = null, inconnu = null;
 
-export function ouvrirScan({ surProduit }) {
+export function ouvrirScan({ surProduit, surInconnu = null }) {
   rappel = surProduit;
+  rappelInconnu = surInconnu;
+  inconnu = null;
+  $('scan-creer').hidden = true;
   occupe = false;
   $('scan-code').value = '';
   $('scan-texte').textContent = 'Vise le code-barres';
@@ -66,13 +69,21 @@ async function traiter(code) {
   try {
     let a = N.alimentParCode(code);
     if (!a) a = await N.importerOff(code);
-    if (!a) { echec('Produit inconnu sur Open Food Facts'); return; }
-    if (a.incomplet) { echec(`« ${a.nom || code} » n'a pas de valeurs nutritionnelles sur Open Food Facts`); return; }
+    if (!a) { proposerCreation(code, null, 'Produit inconnu'); return; }
+    if (a.incomplet) { proposerCreation(code, a, `« ${a.nom || code} » n'a pas de valeurs nutritionnelles sur Open Food Facts`); return; }
     $('scan').hidden = true;
     rappel?.(a);
   } catch {
-    echec('Pas de connexion : impossible de joindre Open Food Facts');
+    proposerCreation(code, null, 'Pas de connexion : impossible de joindre Open Food Facts');
   }
+}
+
+// Code-barres inconnu : on propose de créer sa fiche, elle sera reconnue au prochain scan
+function proposerCreation(code, trouve, msg) {
+  if (!rappelInconnu) { echec(msg); return; }
+  inconnu = { ean: code, nom: trouve?.nom || '', marque: trouve?.marque || '' };
+  $('scan-creer').hidden = false;
+  echec(`${msg}. Crée sa fiche pour qu'il soit reconnu la prochaine fois.`);
 }
 
 function echec(msg) {
@@ -83,6 +94,12 @@ function echec(msg) {
 }
 
 $('scan').querySelector('[data-fermer]').onclick = () => history.back();
+$('scan-creer').onclick = () => {
+  if (!inconnu) return;
+  const infos = inconnu;
+  fermer();
+  rappelInconnu?.(infos);
+};
 $('scan').addEventListener('fermer', fermer);
 $('scan-manuel').addEventListener('submit', e => {
   e.preventDefault();

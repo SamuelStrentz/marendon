@@ -1,6 +1,6 @@
 import * as db from './db.js';
 import * as N from './nutrition.js';
-import { initProfil, objectifDuJour, rafraichirProfil, enregistrer as enregistrerProfil } from './profil.js';
+import { initProfil, objectifDuJour, rafraichirProfil, rafraichirEstimeRealise, enregistrer as enregistrerProfil } from './profil.js';
 import { recommandations } from './reco.js';
 import { initStats, afficherStats } from './stats.js';
 import { fmt, el, dateIso, libelleJour, toast } from './util.js';
@@ -9,8 +9,10 @@ import { celebrer } from './anim.js';
 import * as sync from './sync.js';
 import { store } from './store.js';
 import * as R from './reflex.js';
+import * as Rappels from './rappels.js';
+import { lireProfil } from './profil.js';
 
-const VERSION_APPLI = '9 (envoi à Reflex)';
+const VERSION_APPLI = '0.10';
 const FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
 let fbUser = null, signOutFn = null;
 
@@ -51,6 +53,7 @@ async function demarrer() {
   initPesee();
   initDonnees();
   initReflex();
+  initRappels();
   sync.surDistant(rafraichirTout);
   window.addEventListener('macroc-erreur', e => toast('Synchro : ' + e.detail));
   const config = await chargerConfig();
@@ -101,7 +104,21 @@ async function startFirebase(firebaseConfig) {
     signOutFn = () => authM.signOut(auth).then(() => location.reload());
     authM.onAuthStateChanged(auth, (u) => {
       if (u) {
-        if (fbUser?.uid !== u.uid) { fbUser = u; sync.demarrer(store.firebase(fs, fdb, ['macroc_users', u.uid]), u.uid); }
+        if (fbUser?.uid !== u.uid) {
+          fbUser = u;
+          const cleFoyer = 'macroc.foyer.' + u.uid;
+          const foyerConnu = localStorage.getItem(cleFoyer) || null;
+          const nouveau = () => store.firebase(fs, fdb, ['macroc_users', u.uid]);
+          const b = nouveau();
+          sync.demarrer(b, u.uid, foyerConnu);
+          // Foyer Reflex (même compte Google) : le catalogue de recettes et d'aliments est partagé avec lui
+          R.lireFoyer(b, u.uid).then((foyer) => {
+            if (foyer === foyerConnu || fbUser?.uid !== u.uid) return;
+            if (foyer) localStorage.setItem(cleFoyer, foyer); else localStorage.removeItem(cleFoyer);
+            sync.demarrer(nouveau(), u.uid, foyer);
+            if (foyer) toast('Catalogue partagé avec ton foyer Reflex');
+          }).catch((e) => console.warn('Foyer Reflex', e));
+        }
         $('login').hidden = true;
       } else { fbUser = null; $('login').hidden = false; }
       afficherCompte();
@@ -130,6 +147,7 @@ function afficherCompte() {
 // Données reçues d'un autre appareil : on redessine ce qui est affiché
 function rafraichirTout() {
   rafraichirProfil();
+  afficherRappels();
   afficherAccueil();
   if (etat.repas) afficherRepas();
   if ($('page-recette').hidden) afficherListeRecettes();
@@ -238,7 +256,7 @@ function jauge(dans, depasse, valeur, objectif) {
 }
 
 function objectifsDe(date) {
-  return objectifDuJour(etat.profil, etat.p, N.kcalActivites(date), N.modeReel(date));
+  return objectifDuJour(etat.profil, etat.p, N.kcalActivites(date), N.modeReel(date), N.pasDuJour(date));
 }
 function objectifs() {
   return objectifsDe(etat.date);
@@ -256,7 +274,12 @@ function afficherAccueil() {
     $('total-unite').textContent = reste >= 0 ? 'kcal restantes' : 'kcal en trop';
     $('bilan-total').classList.toggle('depasse', reste < 0);
     $('bilan-sous').innerHTML = `<span class="${jour.kcal > 0 ? 'cliquable-kcal' : ''}" data-code="kcal"><b>${fmt(jour.kcal)}</b> consommées</span> sur <b>${fmt(p.objectif)}</b>`;
-    if (p.ajuste) $('bilan-sous').innerHTML += `<span class="ajuste">${p.sport ? `objectif ajusté : +${fmt(p.sport)} kcal d'activité` : 'jour sans activité saisie'}</span>`;
+    if (p.ajuste) {
+      const morceaux = [];
+      if (p.modeReel) morceaux.push(p.sport ? `+${fmt(p.sport)} kcal d'activité` : 'jour sans activité saisie');
+      if (p.pas != null) morceaux.push(`${fmt(p.pas)} pas (${p.ecartPas >= 0 ? '+' : '−'}${fmt(Math.abs(p.ecartPas))} kcal)`);
+      $('bilan-sous').innerHTML += `<span class="ajuste">objectif ajusté : ${morceaux.join(' · ')}</span>`;
+    }
     jauge($('jauge-kcal'), $('jauge-depasse'), jour.kcal, p.objectif);
   } else {
     $('total-kcal').textContent = fmt(jour.kcal);
@@ -266,6 +289,11 @@ function afficherAccueil() {
     jauge($('jauge-kcal'), $('jauge-depasse'), 0, 1);
   }
   $('macros-jour').innerHTML = macrosHtml(jour, p, true, true);
+  const comptee = N.journeeComptee(etat.date);
+  $('journee-compte').classList.toggle('eteinte', !comptee);
+  $('journee-compte').setAttribute('aria-checked', comptee);
+  $('journee-texte').textContent = comptee ? 'Journée comptée' : 'Journée non comptée dans les stats';
+  document.querySelector('#ecran-accueil .bilan').classList.toggle('exclu', !comptee);
 
   const envois = R.envoisDe([etat.date]);
   $('vignettes').innerHTML = N.REPAS.map(r => {
@@ -416,7 +444,10 @@ function initRepas() {
     });
   }
   $('top-fermer').onclick = () => history.back();
-  $('btn-scan').onclick = () => ouvrirScan({ surProduit: a => ouvrirFeuilleRepas({ alimentId: a.id, remplacer: true }) });
+  $('btn-scan').onclick = () => ouvrirScan({
+    surProduit: a => ouvrirFeuilleRepas({ alimentId: a.id, remplacer: true }),
+    surInconnu: ({ ean, nom, marque }) => ouvrirAlimentPerso({ ean, nom, marque, remplacer: true, ensuite: id => ouvrirFeuilleRepas({ alimentId: id, remplacer: true }) }),
+  });
 }
 
 function ouvrirRepas(cle) {
@@ -584,7 +615,10 @@ function initRecettes() {
     exclure: () => etat.recette?.id ?? 0,
     surChoix: (id, remplacer = false) => ouvrirFeuilleIngredient(id, null, remplacer),
   });
-  $('rec-scan').onclick = () => ouvrirScan({ surProduit: a => ouvrirFeuilleIngredient(a.id, null, true) });
+  $('rec-scan').onclick = () => ouvrirScan({
+    surProduit: a => ouvrirFeuilleIngredient(a.id, null, true),
+    surInconnu: ({ ean, nom, marque }) => ouvrirAlimentPerso({ ean, nom, marque, remplacer: true, ensuite: id => ouvrirFeuilleIngredient(id, null, true) }),
+  });
   $('recette-ingredients').addEventListener('click', e => {
     const l = e.target.closest('[data-index]');
     if (l) ouvrirFeuilleIngredient(+l.dataset.aliment, +l.dataset.index);
@@ -897,6 +931,22 @@ const ICO_ACT = {
 
 function initActivites() {
   $('btn-activite').onclick = () => ouvrirFeuilleActivite(null);
+  const enregistrerPas = () => {
+    const v = parseInt($('pas-jour').value, 10);
+    const avant = N.pasDuJour(etat.date);
+    const n = v > 0 ? v : null;
+    if (n === avant) return;
+    N.enregistrerPas(etat.date, n);
+    afficherAccueil();
+  };
+  $('pas-jour').addEventListener('change', enregistrerPas);
+  $('form-pas').addEventListener('submit', e => { e.preventDefault(); $('pas-jour').blur(); enregistrerPas(); });
+  $('journee-compte').onclick = () => {
+    const compter = !N.journeeComptee(etat.date);
+    N.basculerJournee(etat.date, compter);
+    toast(compter ? 'Journée de nouveau comptée' : 'Journée mise de côté : elle ne compte plus dans les stats ni les recommandations');
+    afficherAccueil();
+  };
   $('liste-activites').addEventListener('click', e => {
     const l = e.target.closest('[data-activite]');
     if (l) ouvrirFeuilleActivite(N.activites(etat.date).find(a => a.id === +l.dataset.activite));
@@ -927,6 +977,9 @@ function initActivites() {
 }
 
 function afficherActivites() {
+  if (document.activeElement !== $('pas-jour')) $('pas-jour').value = N.pasDuJour(etat.date) ?? '';
+  $('pas-repere').textContent = etat.p?.pas ? `habituellement ${fmt(etat.p.pas)}` : 'saisis-les pour ajuster ton objectif';
+  rafraichirEstimeRealise();
   const liste = N.activites(etat.date);
   const total = liste.reduce((s, a) => s + a.kcal, 0);
   $('activites-total').textContent = liste.length ? `${fmt(total)} kcal` : '';
@@ -1000,7 +1053,8 @@ function initAlimentPerso() {
     const nb = c => { const v = parseFloat(String(f[c].value).replace(',', '.')); return isNaN(v) ? null : v; };
     const donnees = { id: f.dataset.id ? +f.dataset.id : null, nom: f.nom.value.trim(), marque: f.marque.value.trim() || null,
       kcal: nb('kcal'), proteines: nb('proteines'), glucides: nb('glucides'), sucres: nb('sucres'), lipides: nb('lipides'),
-      ags: nb('ags'), fibres: nb('fibres'), sel: nb('sel'), portion_lib: f.portion_lib.value.trim(), portion_g: nb('portion_g'), plaisir: f.plaisir.checked };
+      ags: nb('ags'), fibres: nb('fibres'), sel: nb('sel'), portion_lib: f.portion_lib.value.trim(), portion_g: nb('portion_g'), plaisir: f.plaisir.checked,
+      ean: f.dataset.ean || null };
     if (!donnees.nom) { toast("Donne un nom à l'aliment"); f.nom.focus(); return; }
     if (donnees.kcal == null) {
       if (donnees.proteines == null && donnees.glucides == null && donnees.lipides == null) { toast('Indique au moins les calories ou les macros'); return; }
@@ -1023,19 +1077,22 @@ function initAlimentPerso() {
   };
 }
 
-function ouvrirAlimentPerso({ id = null, nom = '', remplacer = false, ensuite = null }) {
+function ouvrirAlimentPerso({ id = null, nom = '', marque = '', ean = null, remplacer = false, ensuite = null }) {
   const f = $('form-aliment');
   f.reset();
   const a = id ? N.aliment(id) : null;
   f.dataset.id = id ?? '';
+  f.dataset.ean = ean ?? '';
   f.nom.value = a?.nom ?? nom;
+  if (!a && marque) f.marque.value = marque;
   if (a) {
     for (const c of ['marque', 'kcal', 'proteines', 'glucides', 'sucres', 'lipides', 'ags', 'fibres', 'sel']) f[c].value = a[c] ?? '';
     const p = N.portions(id)[0];
     if (p) { f.portion_lib.value = p.libelle; f.portion_g.value = p.grammes; }
     f.plaisir.checked = !!a.plaisir;
   }
-  $('alim-titre').textContent = a ? "Modifier l'aliment" : 'Nouvel aliment';
+  $('alim-titre').textContent = a ? "Modifier l'aliment" : ean ? 'Nouveau produit' : 'Nouvel aliment';
+  $('alim-sous').textContent = ean ? `code-barres ${ean} · valeurs pour 100 g` : (a?.source === 'perso' && /^\d{8,14}$/.test(a.code_source || '') ? `code-barres ${a.code_source} · valeurs pour 100 g` : 'valeurs pour 100 g');
   $('alim-supprimer').hidden = !a;
   $('alim-kcal-aide').textContent = '';
   suiteAliment = ensuite;
@@ -1066,6 +1123,35 @@ function initPesee() {
   });
 }
 
+// ================= Rappels 8 h / 20 h =================
+function afficherRappels() {
+  const ok = Rappels.supporte();
+  const actifs = ok && Rappels.actifs();
+  if (document.activeElement !== $('rappels-url')) $('rappels-url').value = lireProfil().rappels_url || '';
+  $('resume-rappels').textContent = !ok ? 'Indisponibles ici' : actifs ? '8 h et 20 h' : 'Désactivés';
+  $('rappels-activer').textContent = actifs ? 'Désactiver sur ce téléphone' : 'Activer sur ce téléphone';
+  $('rappels-activer').disabled = !ok;
+  $('rappels-tester').hidden = !actifs;
+}
+
+function initRappels() {
+  $('rappels-url').addEventListener('change', () => enregistrerProfil('rappels_url', $('rappels-url').value.trim()));
+  $('rappels-activer').onclick = async () => {
+    const url = $('rappels-url').value.trim();
+    if (url !== (lireProfil().rappels_url || '')) enregistrerProfil('rappels_url', url);
+    $('rappels-activer').disabled = true;
+    try {
+      if (Rappels.actifs()) { await Rappels.desactiver(url); toast('Rappels désactivés sur ce téléphone'); }
+      else { await Rappels.activer(url); toast('Rappels activés : 8 h et 20 h'); }
+    } catch (e) { toast(e.message || String(e)); }
+    afficherRappels();
+  };
+  $('rappels-tester').onclick = async () => {
+    try { await Rappels.tester($('rappels-url').value.trim()); toast('Rappel envoyé, il arrive dans quelques secondes'); } catch (e) { toast(e.message || String(e)); }
+  };
+  afficherRappels();
+}
+
 // ================= Envoi à Reflex =================
 const ICO_DEPLIER = '<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>';
 const reflex = { jours: 7, sel: new Map(), ouverts: new Set(), foyer: undefined, envoi: false };
@@ -1080,6 +1166,7 @@ function initReflex() {
   $('page-reflex').querySelector('[data-fermer]').onclick = () => history.back();
   $('reflex-plus').onclick = () => { reflex.jours += 7; afficherReflex(); };
   $('reflex-envoyer').onclick = envoyerReflex;
+  $('reflex-double').onchange = () => afficherReflex();
   const liste = $('reflex-liste');
   liste.addEventListener('click', e => {
     const b = e.target.closest('[data-deplier]');
@@ -1106,6 +1193,7 @@ function initReflex() {
 
 async function ouvrirReflex() {
   reflex.sel.clear(); reflex.ouverts.clear(); reflex.jours = 7; reflex.foyer = undefined;
+  $('reflex-double').checked = false;
   $('page-reflex').hidden = false;
   $('page-reflex').querySelector('.page-contenu').scrollTop = 0;
   history.pushState({ vue: 'reflex' }, '');
@@ -1150,7 +1238,7 @@ function afficherReflex() {
       const envoyes = new Set(e ? JSON.parse(e.items || '[]') : []);
       const nbEnv = uids.filter(u => envoyes.has(u)).length;
       const partiel = e && nbEnv && nbEnv < uids.length ? ` (${nbEnv} sur ${uids.length})` : '';
-      const marque = e ? `<span class="marque-reflex ${el(e.statut || 'attente')}">Envoyé à Reflex le ${el(new Date(e.envoye).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }))}${partiel} · ${el(R.STATUTS[e.statut] ?? e.statut ?? 'en attente')}</span>` : '';
+      const marque = e ? `<span class="marque-reflex ${el(e.statut || 'attente')}">Envoyé à Reflex le ${el(new Date(e.envoye).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }))}${partiel}${e.pour > 1 ? ' · en double' : ''} · ${el(R.STATUTS[e.statut] ?? e.statut ?? 'en attente')}</span>` : '';
       const ouvert = reflex.ouverts.has(k);
       html.push(`<div class="reflex-repas${ouvert ? ' ouvert' : ''}">
         <div class="reflex-tete">
@@ -1175,7 +1263,8 @@ function afficherReflex() {
     : reflex.foyer === 'erreur' ? 'Impossible de joindre Reflex pour le moment (pas de réseau ?).'
     : 'Coche les repas à sortir du stock. Touche la flèche pour choisir aliment par aliment ; une recette part en ingrédients.';
   $('reflex-envoyer').disabled = !pret || !n || reflex.envoi;
-  $('reflex-envoyer').textContent = reflex.envoi ? 'Envoi…' : n ? `Envoyer à Reflex · ${n} aliment${n > 1 ? 's' : ''}` : 'Envoyer à Reflex';
+  const double = $('reflex-double').checked;
+  $('reflex-envoyer').textContent = reflex.envoi ? 'Envoi…' : n ? `Envoyer à Reflex · ${n} aliment${n > 1 ? 's' : ''}${double ? ' × 2' : ''}` : 'Envoyer à Reflex';
 }
 
 async function envoyerReflex() {
@@ -1190,8 +1279,9 @@ async function envoyerReflex() {
   }
   reflex.envoi = true; afficherReflex();
   try {
-    const r = await R.envoyer({ backend: sync.backendActif(), user: fbUser, foyer: reflex.foyer, selection });
+    const r = await R.envoyer({ backend: sync.backendActif(), user: fbUser, foyer: reflex.foyer, selection, pour: $('reflex-double').checked ? 2 : 1 });
     reflex.sel.clear();
+    $('reflex-double').checked = false;
     toast(r.horsLigne ? 'Envoi enregistré : il partira vers Reflex au retour du réseau (sans notification)'
       : r.notif ? `Envoyé à Reflex · ${r.lignes} aliment${r.lignes > 1 ? 's' : ''}` : 'Envoyé à Reflex, sans notification');
   } catch (e) {

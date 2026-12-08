@@ -4,16 +4,20 @@
 
 class LocalBackend {
   constructor() { this.mode = 'local'; }
+  chemin(col) { return ['local', col]; }
   listen() { /* rien à écouter : la base locale est déjà la référence */ }
   async commit() { /* rien à envoyer */ }
   stop() {}
 }
 
 class FirebaseBackend {
-  constructor(fs, db, base) { this.mode = 'firebase'; this.fs = fs; this.db = db; this.base = base; this.unsubs = []; this.pending = false; }
+  constructor(fs, db, base) { this.mode = 'firebase'; this.fs = fs; this.db = db; this.base = base; this.chemins = {}; this.unsubs = []; this.pending = false; }
+  // Une collection peut vivre ailleurs que sous macroc_users/{uid} (ex. catalogue partagé du foyer)
+  definirChemin(col, chemin) { this.chemins[col] = chemin; }
+  chemin(col) { return this.chemins[col] ?? [...this.base, col]; }
   listen(col, cb) {
     const { collection, onSnapshot } = this.fs;
-    const un = onSnapshot(collection(this.db, ...this.base, col), { includeMetadataChanges: true }, (snap) => {
+    const un = onSnapshot(collection(this.db, ...this.chemin(col)), { includeMetadataChanges: true }, (snap) => {
       const m = new Map();
       snap.forEach((d) => m.set(d.id, d.data()));
       this.pending = snap.metadata.hasPendingWrites;
@@ -29,7 +33,7 @@ class FirebaseBackend {
     for (let i = 0; i < ops.length; i += 450) {
       const b = writeBatch(this.db);
       for (const op of ops.slice(i, i + 450)) {
-        const ref = doc(this.db, ...this.base, op.col, op.id);
+        const ref = doc(this.db, ...this.chemin(op.col), op.id);
         if (op.type === 'set') b.set(ref, op.data); else b.delete(ref);
       }
       envois.push(b.commit().catch((e) => { console.error(e); window.dispatchEvent(new CustomEvent('macroc-erreur', { detail: e.message })); }));

@@ -41,13 +41,30 @@ function amorcerHistorique() {
 }
 
 // Objectif d'un jour donné : si tu saisis tes activités, elles remplacent la moyenne « sport » du profil
-export function objectifDuJour(res, p, kcalActivites, modeReel) {
+// Pas saisis pour le jour : ils remplacent les pas habituels du profil dans le calcul du NEAT
+export function objectifDuJour(res, p, kcalActivites, modeReel, pasReels = null) {
   if (!res?.objectif) return null;
-  if (!modeReel) return { objectif: res.objectif, prot: res.prot, lip: res.lip, gluc: res.gluc, ajuste: false };
-  let depense = res.bmr + res.neat + kcalActivites * 1.1;     // + EPOC 10 %
+  const avecPas = pasReels != null;
+  if (!modeReel && !avecPas) return { objectif: res.objectif, prot: res.prot, lip: res.lip, gluc: res.gluc, ajuste: false };
+  const neat = avecPas ? pasReels * res.kcal_pas : res.neat;
+  let depense = res.bmr + neat + (modeReel ? kcalActivites * 1.1 : res.eat + res.epoc);     // activités : + EPOC 10 %
   if (p.avec_tef) depense *= 1.1;
   const objectif = Math.round(depense - res.deficit);
-  return { objectif, prot: res.prot, lip: res.lip, gluc: Math.max(0, Math.round((objectif - res.prot * 4 - res.lip * 9) / 4)), ajuste: true, sport: Math.round(kcalActivites) };
+  return { objectif, prot: res.prot, lip: res.lip, gluc: Math.max(0, Math.round((objectif - res.prot * 4 - res.lip * 9) / 4)),
+    ajuste: true, modeReel, sport: modeReel ? Math.round(kcalActivites) : null, pas: avecPas ? pasReels : null, ecartPas: avecPas ? Math.round(neat - res.neat) : 0 };
+}
+
+// Estimé (profil) et réalisé (pas et activités saisis) sur les 30 derniers jours
+export function estimeRealise(p, res) {
+  const d = new Date(); d.setDate(d.getDate() - 29);
+  const debut = dateIso(d);
+  const pas = un("SELECT COUNT(*) AS n, AVG(valeur) AS moy FROM mesure WHERE cle = 'pas' AND date >= ?", [debut]);
+  const act = un('SELECT COUNT(*) AS n, COALESCE(SUM(kcal), 0) AS kcal, COUNT(DISTINCT date) AS jours FROM activite WHERE date >= ?', [debut]);
+  return {
+    joursPas: pas.n, pasEstime: p.pas || 0, pasReel: pas.n ? Math.round(pas.moy) : null,
+    neatEstime: res.neat ?? null, neatReel: pas.n && res.kcal_pas ? Math.round(pas.moy * res.kcal_pas) : null,
+    nbActivites: act.n, sportEstime: res.eat != null ? Math.round(res.eat + res.epoc) : null, sportReel: act.n ? Math.round(act.kcal * 1.1 / 30) : null,
+  };
 }
 
 export function age(naissance, ref = new Date()) {
@@ -189,6 +206,7 @@ function rafraichir() {
   if (!res.bmr_katch && p.bmr_ref === 'katch') marquer(katch.parentNode, 'mifflin');
   afficherResultats(p, res);
   afficherResumes(p, res);
+  afficherEstimeRealise(p, res);
   auChangement(res, p);
 }
 
@@ -240,6 +258,31 @@ export function rafraichirProfil() {
     if (input.type !== 'checkbox' && document.activeElement !== input) input.value = p[input.name] ?? '';
   }
   rafraichir();
+}
+
+// Rafraîchit seulement le bloc « Estimé ou réalisé » (après une saisie de pas ou d'activité)
+export function rafraichirEstimeRealise() {
+  const p = lireProfil();
+  afficherEstimeRealise(p, calculer(p));
+}
+
+function afficherEstimeRealise(p, res) {
+  const zone = document.getElementById('estime-realise');
+  if (!zone) return;
+  const e = estimeRealise(p, res);
+  const ecart = (est, reel) => {
+    if (reel == null || !est) return '<span class="ecart">—</span>';
+    const pct = Math.round((reel - est) / est * 100);
+    return `<span class="ecart ${pct < -10 ? 'moins' : pct > 10 ? 'plus' : ''}">${pct > 0 ? '+' : pct < 0 ? '−' : ''}${fmt(Math.abs(pct))} %</span>`;
+  };
+  const ligne = (nom, est, reel, unite, aide) => `<div class="er-ligne"><span>${nom}<small>${aide}</small></span>
+    <span>${est != null ? fmt(est) : '—'}</span><span>${reel != null ? fmt(reel) : '—'}</span>${ecart(est, reel)}</div>`;
+  zone.innerHTML = `<h3 class="sous-titre">Estimé ou réalisé <small>(30 derniers jours)</small></h3>
+    <div class="er-ligne er-tete"><span></span><span>Estimé</span><span>Réalisé</span><span>Écart</span></div>
+    ${ligne('Pas par jour', e.pasEstime || null, e.pasReel, 'pas', e.joursPas ? `${e.joursPas} jour${e.joursPas > 1 ? 's' : ''} saisi${e.joursPas > 1 ? 's' : ''}` : 'aucun jour saisi')}
+    ${ligne('Activité hors sport', e.neatEstime, e.neatReel, 'kcal', 'kcal par jour (NEAT)')}
+    ${ligne('Sport', e.sportEstime, e.sportReel, 'kcal', e.nbActivites ? `kcal par jour · ${e.nbActivites} activité${e.nbActivites > 1 ? 's' : ''}` : 'kcal par jour · aucune activité')}
+    <p class="aide">Les pas réalisés sont la moyenne des jours où tu les as saisis sur l'accueil. Le sport réalisé répartit tes activités des 30 derniers jours sur 30 jours.</p>`;
 }
 
 function afficherResumes(p, res) {

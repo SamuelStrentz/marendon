@@ -3,7 +3,12 @@ const PHRASES = ['Miam !', 'Croc !', "Bon app' !", 'Et hop !', 'Macroc !', 'Rég
 const SANTE = ['Santé !', 'Tchin !', 'À la tienne !'];
 // Mode chambreur (activable dans le profil) : pour les ajouts gras ou sucrés et les gros dépassements
 const CHAMBRE = ['Alors, on se fait plaisir mon petit lardon ?', 'Arrête de bouffer sac à merde !',
-  'Tu cherches à nourrir une baleine ou un être humain ?!', 'Je vais te claquer les bourrelets !'];
+  'Tu cherches à nourrir une baleine ou un être humain ?!', 'Je vais te claquer les bourrelets !',
+  "On sait tous les deux que t'en as pas besoin", "C'est pas nécessaire Moby Dick", 'Si je te coupe en deux, tu serais un salami !',
+  'Quand je pense à la faim dans le monde…', "Attends, j'appelle ton cardiologue…", 'Tu viens vraiment de faire ça ?!',
+  'Comment un être humain peut-il autant manger…', 'Error 404 : respect de soi-même not found', 'Tes bourrelets ont encore de beaux jours !',
+  "T'es pas assez bridé pour être un sumo, tu sais ça ?", "Si on te tendait l'hostie, tu mangerais le prêtre",
+  'Tu es responsable à 77 % de la gravité terrestre'];
 let minuteur = null;
 
 const hasard = t => t[Math.floor(Math.random() * t.length)];

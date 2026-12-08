@@ -475,3 +475,32 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
 .marque-reflex.refusee { color: var(--terre); }
 #reflex-plus { display: block; margin: 8px auto 0; }
 #reflex-info:empty { display: none; }
+
+/* Journée non comptée */
+.journee-compte { display: inline-flex; align-items: center; gap: 10px; margin: 14px auto 0; padding: 6px 14px 6px 10px; border-radius: 999px; background: var(--carte); box-shadow: var(--ombre); font-size: 14px; font-weight: 600; color: var(--doux); }
+.journee-compte .pastille { position: relative; top: auto; right: auto; width: 14px; height: 14px; box-shadow: 0 0 0 3px var(--vert-clair); }
+.journee-compte.eteinte .pastille { background: #fff; box-shadow: inset 0 0 0 2px #C9BDB2; }
+.journee-compte.eteinte { color: var(--terre); }
+.bilan.exclu .bilan-total, .bilan.exclu .bilan-sous, .bilan.exclu .jauge, .bilan.exclu .macros { opacity: .45; }
+.bilan.exclu ~ .vignettes { opacity: .7; }
+
+/* Pas du jour */
+.pas-jour { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid var(--ligne); }
+.pas-titre { font-weight: 650; }
+.pas-titre small { display: block; font-weight: 500; font-size: 12.5px; color: var(--doux); }
+.pas-jour .saisie input { width: 96px; }
+
+/* Estimé ou réalisé */
+.er-ligne { display: grid; grid-template-columns: minmax(0, 1.6fr) 1fr 1fr .8fr; gap: 6px; align-items: baseline; padding: 7px 0; border-bottom: 1px solid var(--ligne); font-variant-numeric: tabular-nums; text-align: right; }
+.er-ligne > span:first-child { text-align: left; font-weight: 600; }
+.er-ligne small { display: block; font-weight: 500; font-size: 12px; color: var(--doux); }
+.er-tete { font-size: 12px; color: var(--doux); text-transform: uppercase; letter-spacing: .05em; border-bottom: none; padding-bottom: 0; }
+.ecart.moins { color: var(--terre); font-weight: 650; }
+.ecart.plus { color: var(--vert); font-weight: 650; }
+.scan-creer { position: absolute; left: 16px; right: 16px; bottom: calc(var(--bas) + 146px); }
+
+.reflex-double { display: flex; align-items: center; gap: 10px; background: var(--carte); border-radius: 12px; padding: 9px 12px; margin-bottom: 8px; box-shadow: var(--ombre); font-weight: 600; font-size: 14.5px; }
+.reflex-double input { width: 20px; height: 20px; accent-color: var(--terre); margin: 0; flex: none; }
+.reflex-double small { display: block; font-weight: 500; font-size: 12.5px; color: var(--doux); }
+.reflex-contenu { padding-bottom: calc(var(--bas) + 150px); }
+#rappels-url { width: 100%; height: 44px; margin-top: 6px; border-radius: 12px; border: 1.5px solid var(--ligne); padding: 0 12px; background: #fff; font: inherit; font-size: 15px; color: var(--encre); }

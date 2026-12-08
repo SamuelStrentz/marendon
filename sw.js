@@ -1,9 +1,9 @@
 // Cache hors ligne de l'application (la base de l'utilisateur vit dans IndexedDB, pas ici).
-const VERSION = 'macroc-lot9';
+const VERSION = 'macroc-0.10';
 const SDK = 'macroc-firebase-10.12.2';   // SDK Firebase gardé à part : il ne change pas avec l'appli
 const FICHIERS = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',
-  'js/app.js', 'js/anim.js', 'js/db.js', 'js/nutrition.js', 'js/profil.js', 'js/reco.js', 'js/reflex.js', 'js/scan.js', 'js/stats.js', 'js/store.js', 'js/sync.js', 'js/util.js',
+  'js/app.js', 'js/anim.js', 'js/db.js', 'js/nutrition.js', 'js/profil.js', 'js/rappels.js', 'js/reco.js', 'js/reflex.js', 'js/scan.js', 'js/stats.js', 'js/store.js', 'js/sync.js', 'js/util.js',
   'lib/sql-wasm.js', 'lib/sql-wasm.wasm', 'data/base.db',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
 ];
@@ -45,4 +45,22 @@ self.addEventListener('fetch', e => {
     return;
   }
   e.respondWith(caches.match(e.request, { ignoreSearch: true }).then(r => r || fetch(e.request)));
+});
+
+// Rappels de saisie (relais Cloudflare « macroc-rappels ») : le message dépend de l'heure
+self.addEventListener('push', e => {
+  const matin = new Date().getHours() < 14;
+  e.waitUntil(self.registration.showNotification('Macroc', {
+    body: matin ? "Eh sac à bouffe, pense à me remplir aujourd'hui !" : 'Alors, bien mangé, flageolet ?! Raconte-moi tout !',
+    icon: 'icons/icon-192.png',
+    tag: 'macroc-rappel',
+  }));
+});
+
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(fenetres => {
+    const f = fenetres.find(w => w.url.startsWith(self.registration.scope));
+    return f ? f.focus() : self.clients.openWindow(self.registration.scope);
+  }));
 });

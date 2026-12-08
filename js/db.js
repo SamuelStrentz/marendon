@@ -85,8 +85,8 @@ export function transaction(fn) {
 
 // Clés stables pour la synchro : les identifiants numériques changent d'un téléphone à l'autre
 function preparerSync() {
-  const ajouter = (table, col) => {
-    if (!tous(`SELECT name FROM pragma_table_info('${table}') WHERE name = ?`, [col]).length) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} TEXT`);
+  const ajouter = (table, col, type = 'TEXT') => {
+    if (!tous(`SELECT name FROM pragma_table_info('${table}') WHERE name = ?`, [col]).length) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`);
   };
   ajouter('journal', 'uid');
   ajouter('activite', 'uid');
@@ -95,6 +95,7 @@ function preparerSync() {
   db.exec(`CREATE TABLE IF NOT EXISTS envoi_reflex (
     date TEXT NOT NULL, repas TEXT NOT NULL, demande TEXT, envoye TEXT, statut TEXT, items TEXT, maj TEXT,
     PRIMARY KEY (date, repas))`);
+  ajouter('envoi_reflex', 'pour', 'INTEGER');   // 2 = envoyé en double (repas partagé à deux)
 }
 export function dernierId() {
   return un('SELECT last_insert_rowid() AS id').id;

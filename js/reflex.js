@@ -2,7 +2,7 @@
 // Lecture du foyer dans reflex_users/{uid}, écriture dans reflex_foyers/{foyer}/demandes/{id}.
 import { tous, un, executer } from './db.js';
 import { REPAS } from './nutrition.js';
-import { assignerCles } from './sync.js';
+import { assignerCles, eanDe } from './sync.js';
 
 export const STATUTS = { attente: 'en attente', validee: 'validé', refusee: 'refusé' };
 const nomRepas = (cle) => REPAS.find((r) => r.cle === cle)?.nom ?? cle;
@@ -59,7 +59,7 @@ function lignesAliment(alimentId, grammes, libelle, profondeur = 0) {
   const ligne = {
     nom: a.nom_court || a.nom,
     ciqual: a.source === 'ciqual' ? String(a.code_source) : null,
-    ean: a.source === 'off' ? String(a.code_source) : null,
+    ean: eanDe(a),
   };
   if (a.par_portion) return [{ ...ligne, quantite: arrondi(grammes / 100), unite: 'portion' }];
   const ml = volumeMl(libelle);
@@ -69,7 +69,7 @@ function lignesAliment(alimentId, grammes, libelle, profondeur = 0) {
 }
 
 // selection : [{ date, repas, uids: [...] }]
-export function construireDemande(selection, user) {
+export function construireDemande(selection, user, pour = 1) {
   const repas = [];
   const lignes = [];
   for (const s of selection) {
@@ -85,7 +85,8 @@ export function construireDemande(selection, user) {
         else cumul.set(k, { repasId, ...l });
       }
     }
-    lignes.push(...[...cumul.values()].filter((l) => l.quantite > 0));
+    // repas partagé : les quantités sont multipliées (pour 2 = on a mangé pareil à deux)
+    lignes.push(...[...cumul.values()].filter((l) => l.quantite > 0).map((l) => ({ ...l, quantite: arrondi(l.quantite * pour) })));
   }
   const nomAuteur = (user.displayName || '').trim().split(/\s+/)[0] || (user.email || '').split('@')[0] || 'Macroc';
   return { source: 'macroc', auteur: user.uid, nomAuteur, date: new Date().toISOString(), statut: 'attente', repas, lignes };
@@ -99,22 +100,22 @@ export async function lireFoyer(backend, uid) {
 
 const delai = (ms) => new Promise((ok) => setTimeout(() => ok('delai'), ms));
 
-export async function envoyer({ backend, user, foyer, selection }) {
-  const demande = construireDemande(selection, user);
+export async function envoyer({ backend, user, foyer, selection, pour = 1 }) {
+  const demande = construireDemande(selection, user, pour);
   if (!demande.lignes.length) throw new Error('Rien à envoyer dans ces repas');
   const { id, ecrit } = backend.creerDoc(['reflex_foyers', foyer, 'demandes'], demande);
   // Refus du serveur : on s'arrête. Pas de réseau : Firestore enverra la demande plus tard.
   const recu = await Promise.race([ecrit.then(() => 'ok'), delai(8000)]);
   const maintenant = new Date().toISOString();
   for (const s of selection) {
-    executer(`INSERT INTO envoi_reflex(date, repas, demande, envoye, statut, items, maj) VALUES (?, ?, ?, ?, 'attente', ?, ?)
-      ON CONFLICT(date, repas) DO UPDATE SET demande = excluded.demande, envoye = excluded.envoye, statut = 'attente', items = excluded.items, maj = excluded.maj`,
-    [s.date, s.repas, id, maintenant, JSON.stringify(s.uids), maintenant]);
+    executer(`INSERT INTO envoi_reflex(date, repas, demande, envoye, statut, items, maj, pour) VALUES (?, ?, ?, ?, 'attente', ?, ?, ?)
+      ON CONFLICT(date, repas) DO UPDATE SET demande = excluded.demande, envoye = excluded.envoye, statut = 'attente', items = excluded.items, maj = excluded.maj, pour = excluded.pour`,
+    [s.date, s.repas, id, maintenant, JSON.stringify(s.uids), maintenant, pour > 1 ? pour : null]);
   }
   if (recu !== 'ok') return { id, lignes: demande.lignes.length, horsLigne: true, notif: false };
   const noms = [...new Set(demande.repas.map((r) => r.nom))].join(', ');
   const n = demande.lignes.length;
-  const notif = await notifier({ backend, user, foyer, corps: `${demande.nomAuteur} : ${noms} · ${n} aliment${n > 1 ? 's' : ''}` }).catch((e) => { console.warn('Notification', e); return false; });
+  const notif = await notifier({ backend, user, foyer, corps: `${demande.nomAuteur} : ${noms} · ${n} aliment${n > 1 ? 's' : ''}${pour > 1 ? ' · pour 2' : ''}` }).catch((e) => { console.warn('Notification', e); return false; });
   return { id, lignes: n, horsLigne: false, notif };
 }
 

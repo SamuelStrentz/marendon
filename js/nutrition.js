@@ -47,6 +47,22 @@ export function basculerRepas(date, repas, actif) {
     ON CONFLICT(date, repas) DO UPDATE SET actif = excluded.actif`, [date, repas, actif ? 1 : 0]);
 }
 
+// Journée entière mise de côté (repas dehors impossibles à chiffrer) : exclue des stats et des recommandations
+export const JOUR_COMPTE = "j.date NOT IN (SELECT date FROM journee_repas WHERE repas = 'journee' AND actif = 0)";
+export function journeeComptee(date) {
+  return (un("SELECT actif FROM journee_repas WHERE date = ? AND repas = 'journee'", [date])?.actif ?? 1) === 1;
+}
+export function basculerJournee(date, compter) { basculerRepas(date, 'journee', compter); }
+
+// Pas du jour (gardés avec les mesures du jour)
+export function pasDuJour(date) {
+  return un("SELECT valeur FROM mesure WHERE date = ? AND cle = 'pas'", [date])?.valeur ?? null;
+}
+export function enregistrerPas(date, pas) {
+  executer("DELETE FROM mesure WHERE date = ? AND cle = 'pas'", [date]);
+  if (pas > 0) executer("INSERT INTO mesure(date, cle, valeur) VALUES (?, 'pas', ?)", [date, Math.round(pas)]);
+}
+
 export function ajouter(date, repas, alimentId, grammes, libelle = null) {
   executer('INSERT INTO journal(date, repas, aliment_id, grammes, libelle_portion, ajout) VALUES (?, ?, ?, ?, ?, ?)',
     [date, repas, alimentId, grammes, libelle, new Date().toISOString()]);
@@ -141,7 +157,8 @@ const OFF = {
 };
 
 export function alimentParCode(ean) {
-  return un("SELECT * FROM aliment WHERE source = 'off' AND code_source = ?", [ean]);
+  // produit Open Food Facts, ou fiche créée à la main après un scan inconnu
+  return un("SELECT * FROM aliment WHERE source IN ('off', 'perso') AND code_source = ? ORDER BY source = 'off' DESC, visible DESC LIMIT 1", [ean]);
 }
 
 export async function importerOff(ean) {
@@ -158,7 +175,7 @@ export async function importerOff(ean) {
     if (code === 'kcal' && v == null && n['energy_100g'] != null) v = n['energy_100g'] / 4.184;
     return v == null || v === '' || isNaN(v) ? null : Number(v) * facteur;
   };
-  if (val('kcal') == null) return { incomplet: true, nom: p.product_name_fr || p.product_name };
+  if (val('kcal') == null) return { incomplet: true, nom: p.product_name_fr || p.product_name, marque: (p.brands || '').split(',')[0].trim() || null };
   const nom = (p.product_name_fr || p.product_name || `Produit ${ean}`).trim();
   const marque = (p.brands || '').split(',')[0].trim() || null;
   const macros = ['kcal', 'proteines', 'glucides', 'sucres', 'lipides', 'ags', 'fibres', 'sel', 'alcool'];
@@ -306,9 +323,10 @@ export function enregistrerAlimentPerso(f) {
     executer(`UPDATE aliment SET nom = ?, nom_court = ?, nom_recherche = ?, marque = ?, plaisir = ?, date_maj = ?, ${CHAMPS_PERSO.map(c => `${c} = ?`).join(', ')} WHERE id = ?`,
       [f.nom, f.nom, recherche, f.marque, f.plaisir ? 1 : 0, dateIso(new Date()), ...vals, id]);
   } else {
-    executer(`INSERT INTO aliment(nom, nom_court, nom_recherche, source, marque, famille, visible, plaisir, date_maj, alcool, ${CHAMPS_PERSO.join(',')})
-      VALUES (?, ?, ?, 'perso', ?, 'Mes aliments', 1, ?, ?, 0, ${CHAMPS_PERSO.map(() => '?').join(',')})`,
-      [f.nom, f.nom, recherche, f.marque, f.plaisir ? 1 : 0, dateIso(new Date()), ...vals]);
+    // fiche créée après un scan inconnu : on garde le code-barres pour la reconnaître la fois suivante
+    executer(`INSERT INTO aliment(nom, nom_court, nom_recherche, source, code_source, cle, marque, famille, visible, plaisir, date_maj, alcool, ${CHAMPS_PERSO.join(',')})
+      VALUES (?, ?, ?, 'perso', ?, ?, ?, 'Mes aliments', 1, ?, ?, 0, ${CHAMPS_PERSO.map(() => '?').join(',')})`,
+      [f.nom, f.nom, recherche, f.ean || null, f.ean ? 'ean:' + f.ean : null, f.marque, f.plaisir ? 1 : 0, dateIso(new Date()), ...vals]);
     id = dernierId();
   }
   executer('DELETE FROM aliment_nutriment WHERE aliment_id = ?', [id]);
